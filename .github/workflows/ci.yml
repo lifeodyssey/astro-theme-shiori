@@ -152,3 +152,6 @@ jobs:
 
       - name: Test compact tag detail header without embedded tag cloud
         run: pnpm test:tag-page-header
+
+      - name: Test optional widget build-time gating
+        run: pnpm test:widget-gating
