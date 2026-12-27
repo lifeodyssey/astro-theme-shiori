@@ -39,37 +39,31 @@ concurrency:
   group: npm-publish
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # to commit the version bump and push the tag
-      id-token: write   # required for OIDC / Trusted Publishing
+      contents: read
+    outputs:
+      version: ${{ steps.pack.outputs.version }}
+      tarball: ${{ steps.pack.outputs.tarball }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 10.26.0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
-          registry-url: 'https://registry.npmjs.org'
-
-      # npm Trusted Publishing (OIDC) requires npm CLI >= 11.5.1.
-      # Node 22 ships with npm 10.x, which fails with a misleading
-      # `E404 PUT https://registry.npmjs.org/<package>` when trying to
-      # publish via OIDC. Upgrade explicitly before any npm call.
-      - name: Upgrade npm to support Trusted Publishing
-        run: npm install -g npm@latest && npm --version
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -80,12 +74,55 @@ jobs:
       - name: Run build (sanity check)
         run: pnpm build
 
-      - name: Bump version (workflow_dispatch only)
+      - name: Prepare bumped version (workflow_dispatch only)
         if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION_BUMP: ${{ inputs.version_bump }}
+        run: |
+          NEW_VERSION=$(npm version "$VERSION_BUMP" --no-git-tag-version)
+          echo "Prepared version $NEW_VERSION for packaging"
+
+      - name: Pack tarball
+        id: pack
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TARBALL=$(npm pack | tail -n 1)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tarball=$TARBALL" >> "$GITHUB_OUTPUT"
+
+      - name: Upload package tarball
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-package
+          path: ${{ steps.pack.outputs.tarball }}
+          if-no-files-found: error
+          retention-days: 1
+
+  version-bump:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to commit the version bump and push the tag
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Bump version and push tag
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          NEW_VERSION=$(npm version ${{ inputs.version_bump }} --no-git-tag-version)
+          NEW_VERSION=$(npm version "$RELEASE_VERSION" --no-git-tag-version)
           echo "Bumped to $NEW_VERSION"
           git add package.json
           git commit -m "chore: release $NEW_VERSION"
@@ -93,18 +130,40 @@ jobs:
           git push origin HEAD:master
           git push origin "$NEW_VERSION"
 
-      - name: Verify package contents (dry-run)
-        run: npm pack --dry-run
+  publish:
+    needs: [build, version-bump]
+    if: ${{ always() && !cancelled() && !inputs.dry_run && needs.build.result == 'success' && (needs.version-bump.result == 'success' || needs.version-bump.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # required for OIDC / Trusted Publishing
+
+    steps:
+      # Node 24 ships with npm >= 11.5.1, which supports npm Trusted Publishing (OIDC)
+      # without installing a floating global npm CLI.
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download package tarball
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-package
+          path: .
 
       - name: Publish to npm
-        if: ${{ !inputs.dry_run }}
-        run: npm publish --provenance --access public
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+        run: |
+          npm --version
+          npm publish "$TARBALL" --provenance --access public
 
       - name: Publish summary
-        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "## Published retypeset-odyssey@$VERSION" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- npm: https://www.npmjs.com/package/retypeset-odyssey/v/$VERSION" >> $GITHUB_STEP_SUMMARY
-          echo "- provenance: https://www.npmjs.com/package/retypeset-odyssey?activeTab=code" >> $GITHUB_STEP_SUMMARY
+          echo "## Published retypeset-odyssey@$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- npm: https://www.npmjs.com/package/retypeset-odyssey/v/$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "- provenance: https://www.npmjs.com/package/retypeset-odyssey?activeTab=code" >> "$GITHUB_STEP_SUMMARY"
