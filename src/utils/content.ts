@@ -510,9 +510,24 @@ export async function checkPostSlugDuplication(posts: CollectionEntry<'posts'>[]
 async function _getPosts(lang?: Language) {
   const currentLang = lang && allLocales.includes(lang) ? lang : defaultLocale
   const groups = await getPostGroups()
-  const selected = groups
-    .map(group => group.byLang[currentLang])
-    .filter(Boolean) as CollectionEntry<'posts'>[]
+  const selected: CollectionEntry<'posts'>[] = []
+  for (const group of groups) {
+    const post = group.byLang[currentLang]
+    if (!post) {
+      continue
+    }
+    selected.push(
+      post.data.slug === group.slug
+        ? post
+        : {
+            ...post,
+            data: {
+              ...post.data,
+              slug: group.slug,
+            },
+          },
+    )
+  }
 
   const enhancedPosts = selected.map(addMetaToPost)
 
