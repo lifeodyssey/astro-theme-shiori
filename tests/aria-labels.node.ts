@@ -112,14 +112,14 @@ test('resolveVFileLocale resolves frontmatter lang, filename suffix, and default
   )
 })
 
-test('rehypeCodeCopyButton emits localized aria-label from VFile metadata and defaultLocale fallback', () => {
-  const makeCodeTree = () => ({
+test('rehypeCodeCopyButton emits localized aria-label inside .code-block-header and handles data-language', () => {
+  const makeCodeTree = (preProperties: Record<string, unknown> = {}) => ({
     type: 'root',
     children: [
       {
         type: 'element',
         tagName: 'pre',
-        properties: {},
+        properties: preProperties,
         children: [
           {
             type: 'element',
@@ -137,18 +137,37 @@ test('rehypeCodeCopyButton emits localized aria-label from VFile metadata and de
     ['en', ariaLabels.en.ariaCopyCode],
     ['ja', ariaLabels.ja.ariaCopyCode],
   ] as const) {
-    const tree = makeCodeTree()
+    const tree = makeCodeTree({ 'data-language': 'ts' })
     const transform = rehypeCodeCopyButton({ defaultLocale: 'zh' })
     transform(tree, { data: { astro: { frontmatter: { lang: locale } } } })
     const wrapper = tree.children[0] as any
     assert.equal(wrapper.tagName, 'div')
-    assert.equal(wrapper.children[0].properties['aria-label'], expected)
+    assert.deepEqual(wrapper.properties.className, ['code-block-wrapper'])
+    const header = wrapper.children[0]
+    assert.equal(header.tagName, 'div')
+    assert.deepEqual(header.properties.className, ['code-block-header'])
+    assert.equal(header.children[0].tagName, 'span')
+    assert.deepEqual(header.children[0].properties.className, ['code-block-lang'])
+    assert.equal(header.children[0].children[0].value, 'ts')
+    assert.equal(header.children[1].tagName, 'button')
+    assert.equal(header.children[1].properties['aria-label'], expected)
+    assert.equal(wrapper.children[1].tagName, 'pre')
   }
 
-  // Fallback to defaultLocale when VFile has no locale metadata
+  // Fallback to defaultLocale when VFile has no locale metadata and omit language label when missing
   const fallbackTree = makeCodeTree()
   rehypeCodeCopyButton({ defaultLocale: 'zh' })(fallbackTree, {})
-  assert.equal((fallbackTree.children[0] as any).children[0].properties['aria-label'], ariaLabels.zh.ariaCopyCode)
+  const fallbackHeader = (fallbackTree.children[0] as any).children[0]
+  assert.equal(fallbackHeader.children.length, 1)
+  assert.equal(fallbackHeader.children[0].tagName, 'button')
+  assert.equal(fallbackHeader.children[0].properties['aria-label'], ariaLabels.zh.ariaCopyCode)
+
+  // Omit language label for plaintext blocks
+  const plaintextTree = makeCodeTree({ 'data-language': 'plaintext' })
+  rehypeCodeCopyButton({ defaultLocale: 'en' })(plaintextTree, {})
+  const plaintextHeader = (plaintextTree.children[0] as any).children[0]
+  assert.equal(plaintextHeader.children.length, 1)
+  assert.equal(plaintextHeader.children[0].tagName, 'button')
 })
 
 test('rehypeHeadingAnchor emits localized ariaLabel from VFile metadata and defaultLocale fallback', () => {
