@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1 - 2026-12-27
+
+### Performance
+
+- Scope optional stylesheets (`markdown.css`, `extension.css`, and `lqip.css`) behind the `Layout` `hasProse` prop so non-prose routes omit unused prose CSS, split `comment.css` into per-provider `comment-twikoo.css` and `comment-waline.css`, load `MediaEmbed` YouTube styles via URL imports, and dynamically attach `SearchModal` CSS with localized loading/retry handling and View Transitions re-attachment (#75).
+- Gate `font-cjk.css` loading to CJK locales (`zh`, `ja`) and scope Latin font preloads (`Snell-Black-SF.woff2`, `STIX-VF.woff2`, `STIX-Italic-VF.woff2`) to active `fontStyle` configurations so `fontStyle: sans` pages do not preload unused serif or display fonts (#76).
+- Skip inline sourcemap generation in the UnoCSS `transformerVariantGroup` transformer during Vite SSR and client builds (#78).
+- Scope Pagefind indexing using `data-pagefind-body` on article/prose templates and `data-pagefind-ignore` on navigation, footer, comment, and widget chrome (#83).
+
+### Accessibility & Layout
+
+- Place `Footer` after `main#main-content` in DOM order while keeping the fixed desktop right rail and compacting rail chrome on short desktop and narrow mobile viewports (#74).
+- Add fallback link text for tweet directives and `sr-only` accessible labels for GitHub card links (#77).
+- Contain inline KaTeX expressions and raw `<iframe>` embeds on narrow viewports to prevent horizontal overflow (#79).
+
 ## 0.3.0 - 2026-12-21
 
 ### Upgrade & Deployment Notes
