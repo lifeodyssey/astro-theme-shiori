@@ -22,6 +22,7 @@ import { rehypeDemoteHeadings } from './src/plugins/rehype-demote-headings.mjs'
 import { rehypeExternalLinks } from './src/plugins/rehype-external-links.mjs'
 import { rehypeHeadingAnchor } from './src/plugins/rehype-heading-anchor.mjs'
 import { rehypeImageProcessor } from './src/plugins/rehype-image-processor.mjs'
+import { rehypeLocalizeFootnotes } from './src/plugins/rehype-localize-footnotes.mjs'
 import { rehypeScrollableRegions } from './src/plugins/rehype-scrollable-regions.mjs'
 import { remarkContainerDirectives } from './src/plugins/remark-container-directives.mjs'
 import { remarkHasMath } from './src/plugins/remark-has-math.mjs'
@@ -486,11 +487,12 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
                 [rehypeMermaid, { strategy: 'pre-mermaid' }],
                 rehypeDemoteHeadings,
                 rehypeSlug,
+                [rehypeLocalizeFootnotes, { defaultLocale }],
                 [rehypeHeadingAnchor, { defaultLocale }],
                 rehypeImageProcessor,
                 rehypeExternalLinks,
                 [rehypeCodeCopyButton, { defaultLocale }],
-                rehypeScrollableRegions,
+                [rehypeScrollableRegions, { defaultLocale }],
               ],
             }),
             syntaxHighlight: {
