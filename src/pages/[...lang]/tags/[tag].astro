@@ -1,11 +1,11 @@
 ---
 import PostList from '@/components/PostList.astro'
-import TagList from '@/components/TagList.astro'
 import { allLocales } from '@/config'
 import { getLangFromLocale, getLangRouteParam } from '@/i18n/lang'
+import { getLocalizedPath } from '@/i18n/path'
 import { ui } from '@/i18n/ui'
 import Layout from '@/layouts/Layout.astro'
-import { getAllTags, getPostsByTag, getTagSupportedLangs, getTagsWithCounts } from '@/utils/content'
+import { getAllTags, getPostsByTag, getTagSupportedLangs } from '@/utils/content'
 
 export async function getStaticPaths() {
   const paths = await Promise.all(allLocales.map(async (lang) => {
@@ -30,8 +30,9 @@ const { tag } = Astro.props
 const currentLang = getLangFromLocale(Astro.currentLocale)
 const currentUI = ui[currentLang as keyof typeof ui] ?? {}
 const posts = await getPostsByTag(tag, currentLang)
-const tagsWithCounts = await getTagsWithCounts(currentLang)
 const supportedLangs = await getTagSupportedLangs(tag)
+const allTagsPath = getLocalizedPath('/tags', currentLang)
+const allTagsLabel = currentUI.allTags || currentUI.tags || 'Tags'
 const tagTitle = currentUI.tagTitle
   ? currentUI.tagTitle.replace('{tag}', tag)
   : `${currentUI.tags || 'Tags'}: ${tag}`
@@ -46,22 +47,23 @@ const tagDescription = currentUI.tagDescription
       {tag}
     </h1>
 
-    <p class="mb-6 text-3.5 c-secondary">
-      {posts.length} {currentUI.postsInTotal || 'posts in total'}
+    <p class="mb-6 flex flex-wrap items-center gap-x-1.5 text-3.5 c-secondary">
+      <span>{posts.length} {currentUI.postsInTotal || 'posts in total'}</span>
+      <span aria-hidden="true" class="c-muted">·</span>
+      <a
+        href={allTagsPath}
+        class="c-secondary no-underline transition-colors hover:c-primary"
+      >
+        {allTagsLabel}
+        <span aria-hidden="true">→</span>
+      </a>
     </p>
 
     <!-- Decorative Line -->
     <div class="uno-decorative-line" />
-    <!-- Tag List -->
-    <TagList
-      tags={tagsWithCounts}
-      currentTag={tag}
-      lang={currentLang}
-      cloudStyle={true}
-    />
 
     <!-- Posts List -->
-    <div class="mt-10.5">
+    <div class="mt-7.5">
       <PostList
         posts={posts}
         lang={currentLang}

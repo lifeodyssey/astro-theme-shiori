@@ -50,6 +50,7 @@ export interface Translation extends AriaLabels {
   categoriesInTotal?: string
   postsInTotal?: string
   tagsInTotal?: string
+  allTags?: string
   timeline?: string
   entriesInTotal?: string
   copyCode?: string
@@ -73,6 +74,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset ist ein statisches Blog-Theme basierend auf dem Astro-Framework, auf Deutsch bekannt als "Neusatz". Dieses Theme, inspiriert von traditioneller Typografie, etabliert einen neuen visuellen Standard und gestaltet alle Seiten neu, um ein Leseerlebnis ähnlich dem gedruckter Bücher zu schaffen und die Schönheit des Satzes wiederzubeleben. Jedes Element ist bis ins kleinste Detail durchdacht, Eleganz zeigt sich auch im kleinsten Raum.',
     posts: 'Beiträge',
     tags: 'Schlagwörter',
+    allTags: 'Alle Schlagwörter',
     about: 'Über',
     search: 'Suche',
     searchPlaceholder: 'Suchbegriff eingeben...',
@@ -110,6 +112,7 @@ export const ui: Record<Language, Translation> = {
     categoriesInTotal: 'categories in total',
     postsInTotal: 'posts in total',
     tagsInTotal: 'tags in total',
+    allTags: 'All tags',
     timeline: 'Timeline',
     entriesInTotal: 'entries in total',
     copyCode: 'Copy code',
@@ -131,6 +134,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset es un tema de blog estático basado en el framework Astro. Inspirado por Typography, Retypeset establece un nuevo estándar visual y reimagina el diseño de todas las páginas, creando una experiencia de lectura similar a la de los libros impresos, reviviendo la belleza de la tipografía. Detalles en cada mirada, elegancia en cada espacio.',
     posts: 'Artículos',
     tags: 'Etiquetas',
+    allTags: 'Todas las etiquetas',
     about: 'Sobre',
     search: 'Buscar',
     searchPlaceholder: 'Escribe para buscar...',
@@ -147,6 +151,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset est un thème de blog statique basé sur le framework Astro, connu en français sous le nom de "Retypographie". Ce thème, inspiré par la typographie traditionnelle, établit une nouvelle norme visuelle et réorganise toutes les pages pour créer une expérience de lecture semblable à celle des livres imprimés, ravivant ainsi la beauté de la mise en page. Chaque élément est soigné dans les moindres détails, l\'élégance se manifeste dans les plus petits espaces.',
     posts: 'Articles',
     tags: 'Étiquettes',
+    allTags: 'Toutes les étiquettes',
     about: 'À propos',
     search: 'Recherche',
     searchPlaceholder: 'Tapez pour rechercher...',
@@ -184,6 +189,7 @@ export const ui: Record<Language, Translation> = {
     categoriesInTotal: '件のカテゴリー',
     postsInTotal: '件の記事',
     tagsInTotal: '個のタグ',
+    allTags: 'すべてのタグ',
     timeline: 'タイムライン',
     entriesInTotal: '件のエントリー',
     copyCode: 'コードをコピー',
@@ -205,6 +211,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset은 Astro 프레임워크를 기반으로 한 정적 블로그 테마로, 한국어로는 "재조판"이라고 합니다. 이 테마는 활판 인쇄에서 디자인 영감을 얻어, 새로운 시각적 기준을 확립하고 모든 페이지를 재구성하여 종이책과 같은 독서 경험을 제공하며 판형의 아름다움을 되살립니다. 모든 것이 세부적인 디테일이며, 작은 공간에서도 우아함이 느껴집니다.',
     posts: '게시물',
     tags: '태그',
+    allTags: '모든 태그',
     about: '소개',
     search: '검색',
     searchPlaceholder: '검색어를 입력하세요...',
@@ -221,6 +228,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset to statyczny motyw bloga oparty na frameworku Astro, w języku polskim znany jako "Przeskład". Ten motyw, inspirowany typografią drukarską, ustanawia nowy standard wizualny i reorganizuje wszystkie strony, tworząc doświadczenie czytelnicze przypominające papierowe książki, przywracając piękno układu tekstu. Każdy element jest dopracowany w szczegółach, elegancja zawarta w najmniejszej przestrzeni.',
     posts: 'Artykuły',
     tags: 'Tagi',
+    allTags: 'Wszystkie tagi',
     about: 'O stronie',
     search: 'Szukaj',
     searchPlaceholder: 'Wpisz, aby wyszukać...',
@@ -237,6 +245,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset é um tema de blog estático baseado no framework Astro. Inspirado pela tipografia, o Retypeset estabelece um novo padrão visual e reimagina o layout de todas as páginas, criando uma experiência de leitura reminiscente de livros físicos, revivendo a beleza da tipografia. Cada detalhe é visível, elegância em cada espaço.',
     posts: 'Artigos',
     tags: 'Tags',
+    allTags: 'Todas as tags',
     about: 'Sobre',
     search: 'Pesquisar',
     searchPlaceholder: 'Digite para pesquisar...',
@@ -253,6 +262,7 @@ export const ui: Record<Language, Translation> = {
     description: 'Retypeset — это статическая тема блога, основанная на фреймворке Astro. Вдохновленная Typography, Retypeset устанавливает новый визуальный стандарт и переосмысливает компоновку всех страниц, создавая опыт чтения, напоминающий печатные книги, возрождая красоту типографики. Детали в каждом взгляде, элегантность в каждом пространстве.',
     posts: 'Посты',
     tags: 'Теги',
+    allTags: 'Все теги',
     about: 'О себе',
     search: 'Поиск',
     searchPlaceholder: 'Введите для поиска...',
@@ -290,6 +300,7 @@ export const ui: Record<Language, Translation> = {
     categoriesInTotal: '个分类',
     postsInTotal: '篇文章',
     tagsInTotal: '个标签',
+    allTags: '全部标签',
     timeline: '时间线',
     entriesInTotal: '条记录',
     copyCode: '复制代码',
@@ -326,6 +337,7 @@ export const ui: Record<Language, Translation> = {
     categoriesInTotal: '個分類',
     postsInTotal: '篇文章',
     tagsInTotal: '個標籤',
+    allTags: '全部標籤',
     timeline: '時間線',
     entriesInTotal: '條記錄',
     copyCode: '複製程式碼',
