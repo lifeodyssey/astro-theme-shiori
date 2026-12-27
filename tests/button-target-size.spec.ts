@@ -1,7 +1,46 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 
 const BASE_URL = 'http://localhost:4321'
 const CONTROL_SELECTORS = ['#search-button', '#language-switcher', '#theme-toggle-button'] as const
+const BACK_BUTTON_VIEWPORTS = [
+  { label: '1024x768', width: 1024, height: 768 },
+  { label: '1280x800', width: 1280, height: 800 },
+  { label: '1366x768', width: 1366, height: 768 },
+  { label: '1408x800', width: 1408, height: 800 },
+  { label: '1440x900', width: 1440, height: 900 },
+  { label: '1536x900', width: 1536, height: 900 },
+] as const
+
+interface RectBox {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+function rectsIntersect(a: RectBox, b: RectBox): boolean {
+  return (
+    a.x < b.x + b.width - 0.5
+    && a.x + a.width > b.x + 0.5
+    && a.y < b.y + b.height - 0.5
+    && a.y + a.height > b.y + 0.5
+  )
+}
+
+async function resolveTocPostUrl(page: Page): Promise<string> {
+  if (process.env.TOC_TEST_PATH) {
+    return new URL(process.env.TOC_TEST_PATH, BASE_URL).toString()
+  }
+
+  await page.goto(BASE_URL)
+  const firstPostHref = await page.locator('a[href*="/posts/"]').first().getAttribute('href')
+  if (firstPostHref) {
+    return new URL(firstPostHref, BASE_URL).toString()
+  }
+
+  return `${BASE_URL}/posts/binary-search`
+}
 
 test.describe('Header/rail icon button target size and keyboard accessibility (WCAG 2.2 SC 2.5.8)', () => {
   for (const { label, viewport } of [
@@ -82,4 +121,79 @@ test.describe('Header/rail icon button target size and keyboard accessibility (W
     const nextPressed = initialPressed === 'true' ? 'false' : 'true'
     await expect(themeBtn).toHaveAttribute('aria-pressed', nextPressed)
   })
+})
+
+test.describe('Article back button target size and TOC gutter clearance (WCAG 2.2 SC 2.5.8)', () => {
+  for (const vp of BACK_BUTTON_VIEWPORTS) {
+    test(`#back-button is >= 24x24px, clears TOC, and is hit-testable at ${vp.label}`, async ({ page }) => {
+      await page.setViewportSize({ width: vp.width, height: vp.height })
+      const postUrl = await resolveTocPostUrl(page)
+      await page.goto(postUrl, { waitUntil: 'networkidle' })
+
+      const backButton = page.locator('#back-button')
+      const tocToggle = page.locator('#toc-toggle')
+      const tocContainer = page.locator('#toc-container')
+
+      await expect(backButton).toBeVisible()
+      await expect(tocToggle).toBeVisible()
+      await expect(tocContainer).toBeVisible()
+
+      // Wait for fadeInLeft animation to settle at translateX(0) without clipping
+      await expect.poll(async () => backButton.evaluate((el) => {
+        const style = getComputedStyle(el)
+        return Number.parseFloat(style.opacity) === 1
+          && (style.transform === 'none' || style.transform === 'matrix(1, 0, 0, 1, 0, 0)')
+      })).toBe(true)
+
+      const backBox = await backButton.boundingBox()
+      const svgBox = await backButton.locator('svg').boundingBox()
+      const toggleBox = await tocToggle.boundingBox()
+      const containerBox = await tocContainer.boundingBox()
+
+      expect(backBox, `#back-button should have a bounding box at ${vp.label}`).not.toBeNull()
+      expect(svgBox, `#back-button svg should have a bounding box at ${vp.label}`).not.toBeNull()
+      expect(toggleBox, `#toc-toggle should have a bounding box at ${vp.label}`).not.toBeNull()
+      expect(containerBox, `#toc-container should have a bounding box at ${vp.label}`).not.toBeNull()
+
+      expect(backBox!.width, `#back-button width must be >= 24px at ${vp.label}`).toBeGreaterThanOrEqual(24)
+      expect(backBox!.height, `#back-button height must be >= 24px at ${vp.label}`).toBeGreaterThanOrEqual(24)
+      expect(Math.round(svgBox!.width), `#back-button icon width stays 18px at ${vp.label}`).toBe(18)
+      expect(Math.round(svgBox!.height), `#back-button icon height stays 18px at ${vp.label}`).toBe(18)
+
+      expect(
+        rectsIntersect(backBox!, toggleBox!),
+        `#back-button must not intersect #toc-toggle at ${vp.label}`,
+      ).toBe(false)
+      expect(
+        rectsIntersect(backBox!, containerBox!),
+        `#back-button must not intersect #toc-container at ${vp.label}`,
+      ).toBe(false)
+
+      // Verify left, center, and right edges of #back-button resolve to #back-button
+      const hitResults = await backButton.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        const cy = rect.top + rect.height / 2
+        const points = [
+          { edge: 'left', x: rect.left + 1, y: cy },
+          { edge: 'center', x: rect.left + rect.width / 2, y: cy },
+          { edge: 'right', x: rect.right - 1, y: cy },
+        ]
+        return points.map(({ edge, x, y }) => {
+          const hit = document.elementFromPoint(x, y)
+          return {
+            edge,
+            hitsBackButton: Boolean(hit && (hit === el || el.contains(hit))),
+            hitId: hit?.id ?? hit?.tagName ?? null,
+          }
+        })
+      })
+
+      for (const result of hitResults) {
+        expect(
+          result.hitsBackButton,
+          `elementFromPoint at ${result.edge} edge of #back-button hit ${result.hitId} at ${vp.label}`,
+        ).toBe(true)
+      }
+    })
+  }
 })
