@@ -88,14 +88,14 @@ const skipToContentLabel = currentUI.ariaSkipToContent
       'mx-auto max-w-205.848 w-full min-h-vh min-h-dvh overflow-x-hidden',
       'p-x-[min(7.25vw,3.731rem)] pt-5 pb-10',
       'flex flex-col',
-      'lg:(block max-w-none mx-0 p-0 overflow-x-visible)',
+      'shell-lg:(block max-w-none mx-0 p-0 overflow-x-visible)',
     ]}
   >
     <a href="#main-content" class="skip-link" data-pagefind-ignore>
       {skipToContentLabel}
     </a>
     <div
-      class="site-rail lg:uno-desktop-rail max-lg:(grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2.5) lg:after:(mt-auto content-empty)"
+      class="site-rail uno-mobile-rail shell-lg:uno-desktop-rail shell-lg:after:(mt-auto content-empty)"
       data-pagefind-ignore
     >
       <Header />
@@ -107,9 +107,9 @@ const skipToContentLabel = currentUI.ariaSkipToContent
         'min-w-0',
         // Desktop: centered narrow column to the left of the fixed rail;
         // at xl+ leave room on the left for the sticky sidebar TOC.
-        'lg:(mx-[max(5.75rem,calc(50vw-34.25rem))] my-20 max-w-[min(calc(75vw-16rem),44rem)])',
-        'xl:(ml-[max(15.5rem,calc(50vw-29.5rem))] mr-auto max-w-[min(calc(100vw-34rem),42rem)])',
-        '2xl:(ml-[max(16.5rem,calc(50vw-32rem))] max-w-44rem)',
+        'shell-lg:(mx-[max(5.75rem,calc(50vw-34.25rem))] my-20 max-w-[min(calc(75vw-16rem),44rem)])',
+        'shell-xl:(ml-[max(15.5rem,calc(50vw-29.5rem))] mr-auto max-w-[min(calc(100vw-34rem),42rem)])',
+        'shell-2xl:(ml-[max(16.5rem,calc(50vw-32rem))] max-w-44rem)',
       ]}
     >
       <main id="main-content" tabindex="-1" class={`${MarginBottom} min-w-0 outline-none`}>
@@ -135,12 +135,31 @@ const skipToContentLabel = currentUI.ariaSkipToContent
         }
         win.__retypesetFooterSyncInitialized = true
 
-        const desktopQuery = window.matchMedia('(min-width: 1024px)')
+        const desktopQuery = window.matchMedia('(min-width: 64em)')
+        const SHELL_SCROLLBAR_ALLOWANCE_PX = 20
         let footerObserver: ResizeObserver | null = null
+        let rootObserver: ResizeObserver | null = null
+        let lastDesktopActive: boolean | null = null
+
+        const isDesktopShellActive = () => {
+          if (!desktopQuery.matches) {
+            return false
+          }
+          const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+          const containerWidth = document.documentElement.getBoundingClientRect().width
+          return containerWidth >= 64 * rootFontSize - SHELL_SCROLLBAR_ALLOWANCE_PX
+        }
 
         const disconnectFooterObserver = () => {
           footerObserver?.disconnect()
           footerObserver = null
+        }
+
+        const disconnectAllObservers = () => {
+          disconnectFooterObserver()
+          rootObserver?.disconnect()
+          rootObserver = null
+          lastDesktopActive = null
         }
 
         const clearFooterHeight = () => {
@@ -148,7 +167,7 @@ const skipToContentLabel = currentUI.ariaSkipToContent
         }
 
         const updateFooterHeight = (footer: Element) => {
-          if (!desktopQuery.matches) {
+          if (!isDesktopShellActive()) {
             clearFooterHeight()
             return
           }
@@ -162,7 +181,9 @@ const skipToContentLabel = currentUI.ariaSkipToContent
         const syncDesktopFooterHeight = () => {
           disconnectFooterObserver()
 
-          if (!desktopQuery.matches) {
+          const active = isDesktopShellActive()
+          lastDesktopActive = active
+          if (!active) {
             clearFooterHeight()
             return
           }
@@ -183,15 +204,30 @@ const skipToContentLabel = currentUI.ariaSkipToContent
           }
 
           document.fonts?.ready.then(() => {
-            if (footer.isConnected && desktopQuery.matches) {
+            if (footer.isConnected && isDesktopShellActive()) {
               updateFooterHeight(footer)
             }
           })
         }
 
-        syncDesktopFooterHeight()
-        document.addEventListener('astro:page-load', syncDesktopFooterHeight)
-        document.addEventListener('astro:before-swap', disconnectFooterObserver)
+        const setupObservers = () => {
+          disconnectAllObservers()
+          syncDesktopFooterHeight()
+
+          if (typeof ResizeObserver !== 'undefined') {
+            rootObserver = new ResizeObserver(() => {
+              const active = isDesktopShellActive()
+              if (active !== lastDesktopActive) {
+                syncDesktopFooterHeight()
+              }
+            })
+            rootObserver.observe(document.documentElement)
+          }
+        }
+
+        setupObservers()
+        document.addEventListener('astro:page-load', setupObservers)
+        document.addEventListener('astro:before-swap', disconnectAllObservers)
         desktopQuery.addEventListener('change', syncDesktopFooterHeight)
       }
 

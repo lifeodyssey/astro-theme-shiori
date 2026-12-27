@@ -75,12 +75,14 @@ const nextUrl = supportedLangs.length > 0
 }
 
 /* Desktop: fixed position on right side */
-@media (min-width: 1024px) {
-  .floating-container {
-    position: fixed;
-    bottom: min(10.27rem + 1.92vw, 12rem);
-    right: max(5rem, calc(50vw - 35rem));
-    top: auto;
+@media (min-width: 64em) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .floating-container {
+      position: fixed;
+      bottom: min(10.27rem + 1.92vw, 12rem);
+      right: max(5rem, calc(50vw - 35rem));
+      top: auto;
+    }
   }
 }
 

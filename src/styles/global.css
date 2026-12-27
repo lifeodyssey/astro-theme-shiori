@@ -1,6 +1,8 @@
 html {
   --at-apply: 'bg-background c-secondary antialiased';
   --input-border: oklch(var(--un-preset-theme-colors-muted));
+  container-type: inline-size;
+  container-name: page-shell;
   scrollbar-width: thin;
   scrollbar-color: oklch(var(--un-preset-theme-colors-secondary) / 0.25) transparent;
   scrollbar-gutter: stable;
@@ -20,25 +22,27 @@ body::selection {
 /* Compact vertical chrome on short desktop viewports so every nav item and
    action button fits above the fixed Footer without scrolling or clipping.
    Height 768px+ (including 1024x768 and 1440x900) keeps the approved layout. */
-@media (min-width: 1024px) and (max-height: 760px) {
-  .site-rail > header {
-    margin-bottom: 0.75rem;
-  }
-  .site-rail > header > :first-child {
-    margin-bottom: 0.35rem;
-    font-size: 1.75rem;
-    line-height: 1.15;
-  }
-  .site-rail > header > :last-child:not(:first-child) {
-    font-size: 0.875rem;
-    line-height: 1.35;
-  }
-  .site-rail > nav {
-    margin-bottom: 0.75rem;
-    line-height: 1.75;
-  }
-  .site-rail > .shell-actions {
-    margin-bottom: 0.75rem;
+@media (min-width: 64em) and (max-height: 760px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .site-rail > header {
+      margin-bottom: 0.75rem;
+    }
+    .site-rail > header > :first-child {
+      margin-bottom: 0.35rem;
+      font-size: 1.75rem;
+      line-height: 1.15;
+    }
+    .site-rail > header > :last-child:not(:first-child) {
+      font-size: 0.875rem;
+      line-height: 1.35;
+    }
+    .site-rail > nav {
+      margin-bottom: 0.75rem;
+      line-height: 1.75;
+    }
+    .site-rail > .shell-actions {
+      margin-bottom: 0.75rem;
+    }
   }
 }
 

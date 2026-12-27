@@ -24,13 +24,13 @@ const SubtitleTag = 'div'
     // Mobile: row 1 of the grid rail (Header left, buttons right); the grid
     // column shrinks to the real button count instead of a fixed margin.
     // Desktop: flow child of the fixed right-rail wrapper.
-    'max-lg:(col-start-1 row-start-1 m-0 min-w-0) max-[359px]:tracking-normal! cjk:tracking-wide lg:mb-10.5',
+    'col-start-1 row-start-1 m-0 min-w-0 max-[359px]:tracking-normal! cjk:tracking-wide shell-lg:mb-10.5',
   ]}
 >
   <TitleTag
     class:list={[
       'font-bold font-title leading-tight',
-      'mb-0 text-6 c-primary lg:(mb-1.8 text-9)',
+      'mb-0 text-6 c-primary shell-lg:(mb-1.8 text-9)',
     ]}
   >
     <!-- Fix text cropping issues during view transition on iOS by adding a div tag -->
@@ -51,7 +51,7 @@ const SubtitleTag = 'div'
   {headerSubtitle && (
     <SubtitleTag
       class:list={[
-        'hidden text-3.5 c-secondary font-navbar lg:(block text-4)',
+        'hidden text-3.5 c-secondary font-navbar shell-lg:(block text-4)',
       ]}
     >
       {headerSubtitle}

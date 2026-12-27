@@ -145,6 +145,13 @@ export default defineConfig({
     }) as Preset<object>,
   ],
   theme: {
+    breakpoints: {
+      'sm': '40em',
+      'md': '48em',
+      'lg': '64em',
+      'xl': '80em',
+      '2xl': '96em',
+    },
     colors: {
       ...light,
       note: 'oklch(48.8% 0.243 264.376)', // blue-700 (6.07:1)
@@ -171,6 +178,10 @@ export default defineConfig({
     // Internal chrome (Header/Navbar/Button/Footer) now uses `uno-desktop-rail`
     // on the shared parent <aside>, not this on each item.
     'uno-desktop-column': 'fixed right-[max(5rem,calc(50vw-35rem))] w-14rem',
+    // Mobile/reflow single-column top rail grid (Header left, actions right,
+    // Navbar spanning row 2). Kept in shortcuts layer so `shell-lg:uno-desktop-rail`
+    // overrides it deterministically.
+    'uno-mobile-rail': 'grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2.5',
     // The right-rail container. ONE fixed-positioned flex column on desktop
     // holding Header, Navbar, Button as flow children; Footer is fixed to the
     // same right/bottom column geometry after main in DOM. `bottom` stops at
@@ -181,8 +192,8 @@ export default defineConfig({
     // `min-h-0` lets the flex children shrink; `overflow-y-auto` + `scroll-pb-2`
     // + `scrollbar-hidden` keeps the column scrollable without clipping focus
     // outlines or showing a scrollbar.
-    // NO lg: prefix here — apply via `lg:uno-desktop-rail` at the call site.
-    'uno-desktop-rail': 'fixed top-20 bottom-[calc(5rem+var(--footer-height,4.078125rem))] right-[max(5rem,calc(50vw-35rem))] w-14rem flex flex-col min-h-0 overflow-y-auto scroll-pb-2 scrollbar-hidden',
+    // NO shell-lg: prefix here — apply via `shell-lg:uno-desktop-rail` at the call site.
+    'uno-desktop-rail': 'fixed top-20 bottom-[calc(5rem+var(--footer-height,4.078125rem))] right-[max(5rem,calc(50vw-35rem))] w-14rem flex flex-col gap-0 min-h-0 overflow-y-auto scroll-pb-2 scrollbar-hidden',
     'uno-decorative-line': 'mb-4.5 h-0.25 w-10 bg-secondary/25 lg:(mb-6 w-11)',
     'uno-round-border': 'border border-secondary/5 rounded border-solid',
     'uno-input-border': 'border border-solid border-muted',
@@ -197,6 +208,32 @@ export default defineConfig({
         selector: s => `${s}:is(:lang(zh), :lang(ja), :lang(ko))`,
       }
     },
+    // Root page-shell variants combine em media breakpoints (browser default font size)
+    // with rem container queries on html (computed root font-size such as `html { font-size: 200% }`),
+    // allowing 20px for `scrollbar-gutter: stable` / classic OS scrollbars so 1024/1280/1536px
+    // desktop viewports keep their multi-column layout at 100% text size.
+    ...(
+      [
+        ['shell-lg:', '64em', '64rem', 3000],
+        ['shell-xl:', '80em', '80rem', 3001],
+        ['shell-2xl:', '96em', '96rem', 3002],
+      ] as const
+    ).map(([prefix, em, rem, order]) => ({
+      name: `page-${prefix.slice(0, -1)}`,
+      match(matcher: string) {
+        if (!matcher.startsWith(prefix)) {
+          return matcher
+        }
+        return {
+          matcher: matcher.slice(prefix.length),
+          handle: (input: any, next: any) => next({
+            ...input,
+            parent: `${input.parent ? `${input.parent} $$ ` : ''}@media (min-width: ${em}) $$ @container page-shell (min-width: calc(${rem} - 20px))`,
+            parentOrder: order,
+          }),
+        }
+      },
+    })),
   ],
   transformers: [
     transformerDirectives(),

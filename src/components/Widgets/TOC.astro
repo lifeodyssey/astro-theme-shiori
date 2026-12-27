@@ -35,7 +35,7 @@ const normalizedHeadings = filteredHeadings.map(heading => ({
     <div
       id="toc-container"
       data-pagefind-ignore
-      class="mb-6 border border-secondary/15 rounded-md bg-secondary/4 transition-colors xl:(fixed left-6 top-20 mb-0 w-44 rounded-none border-none bg-transparent) 2xl:(left-[max(2rem,calc(50vw-47rem))] w-48)"
+      class="mb-6 border border-secondary/15 rounded-md bg-secondary/4 transition-colors shell-xl:(fixed left-6 top-20 mb-0 w-44 rounded-none border-none bg-transparent) shell-2xl:(left-[max(2rem,calc(50vw-47rem))] w-48)"
     >
       {/* TOC Disclosure Button */}
       <button
@@ -44,10 +44,10 @@ const normalizedHeadings = filteredHeadings.map(heading => ({
         aria-controls="toc-accordion-wrapper"
         aria-expanded="false"
         aria-label={tocLabel}
-        class="h-11 w-full flex cursor-pointer items-center justify-between rounded-md px-3.5 text-3.5 c-primary/90 transition-colors xl:(h-10 w-auto justify-start rounded px-0 c-muted ease-out hover:c-primary) hover:c-primary"
+        class="h-11 w-full flex cursor-pointer items-center justify-between rounded-md px-3.5 text-3.5 c-primary/90 transition-colors shell-xl:(h-10 w-auto justify-start rounded px-0 c-muted ease-out hover:c-primary) hover:c-primary"
       >
         {/* Title + Icon on < xl */}
-        <span id="toc-mobile-text" class="flex items-center gap-2 font-semibold xl:hidden">
+        <span id="toc-mobile-text" class="flex items-center gap-2 font-semibold shell-xl:hidden">
           <TocIcon aria-hidden="true" class="aspect-square w-3.8 shrink-0 c-secondary/80" fill="currentColor" />
           <span>{tocLabel}</span>
         </span>
@@ -58,7 +58,7 @@ const normalizedHeadings = filteredHeadings.map(heading => ({
           aria-hidden="true"
           viewBox="0 0 16 16"
           fill="none"
-          class="h-4 w-4 shrink-0 c-secondary/70 transition-transform duration-200 xl:hidden"
+          class="h-4 w-4 shrink-0 c-secondary/70 transition-transform duration-200 shell-xl:hidden"
         >
           <path
             d="M4 6l4 4 4-4"
@@ -70,7 +70,7 @@ const normalizedHeadings = filteredHeadings.map(heading => ({
         </svg>
 
         {/* Icon + Heading on xl+ */}
-        <span class="hidden items-center gap-2 xl:inline-flex">
+        <span class="hidden items-center gap-2 shell-xl:inline-flex">
           <TocIcon
             id="toc-desktop-icon"
             aria-hidden="true"
@@ -126,7 +126,7 @@ const normalizedHeadings = filteredHeadings.map(heading => ({
     <div
       id="floating-reading-controls"
       data-pagefind-ignore
-      class="pointer-events-none fixed bottom-5 right-4 z-40 flex flex-col translate-y-2 items-end gap-2 op-0 transition-all duration-200 xl:hidden"
+      class="pointer-events-none fixed bottom-5 right-4 z-40 flex flex-col translate-y-2 items-end gap-2 op-0 transition-all duration-200 shell-xl:hidden"
       inert
       hidden
     >
@@ -205,20 +205,20 @@ const normalizedHeadings = filteredHeadings.map(heading => ({
   transform: rotate(180deg);
 }
 #toc-links-list {
-  --at-apply: 'mb-2.5 mt-0.5 list-none pl-0 xl:(mb-1 mt-1 space-y-0.5) space-y-0.5';
+  --at-apply: 'mb-2.5 mt-0.5 list-none pl-0 shell-xl:(mb-1 mt-1 space-y-0.5) space-y-0.5';
   scroll-target-group: auto;
 }
 a:target-current {
-  --at-apply: 'xl:(c-primary font-medium)';
+  --at-apply: 'shell-xl:(c-primary font-medium)';
 }
 .toc-links-h2, .toc-links-h3, .toc-links-h4, .toc-links-h5, .toc-links-h6 {
-  --at-apply: 'min-h-6 flex items-center py-0.75 text-balance text-sm leading-snug font-normal no-underline after:bottom-0.15em xl:(text-3.2 c-muted hover:c-primary hover:font-medium)';
+  --at-apply: 'min-h-6 flex items-center py-0.75 text-balance text-sm leading-snug font-normal no-underline after:bottom-0.15em shell-xl:(text-3.2 c-muted hover:c-primary hover:font-medium)';
   transition: color 0.15s ease-out, font-weight 0.15s ease-out;
 }
 
 /* Overflow and Scrollbar */
 #toc-accordion-content {
-  --at-apply: 'max-h-59 overflow-hidden px-3.5 xl:(max-h-[calc(100vh-14rem)] overflow-y-auto px-0 pr-2 scrollbar-hidden)';
+  --at-apply: 'max-h-59 overflow-hidden px-3.5 shell-xl:(max-h-[calc(100vh-14rem)] overflow-y-auto px-0 pr-2 scrollbar-hidden)';
   scrollbar-width: thin;
   scrollbar-color: oklch(var(--un-preset-theme-colors-secondary) / 0.15) transparent;
 }
@@ -228,12 +228,12 @@ a:target-current {
 
 /* Accordion Open and Collapsed States */
 #toc-accordion-wrapper {
-  --at-apply: 'grid rows-[0fr] xl:rows-[1fr]';
+  --at-apply: 'grid rows-[0fr] shell-xl:rows-[1fr]';
   transition: grid-template-rows 0.25s ease-in-out;
 }
 #toc-accordion-wrapper[data-open='true'],
 #toc-toggle[aria-expanded='true'] ~ #toc-accordion-wrapper {
-  --at-apply: 'rows-[1fr] border-t border-secondary/10 pt-2 xl:(border-t-0 pt-0)';
+  --at-apply: 'rows-[1fr] border-t border-secondary/10 pt-2 shell-xl:(border-t-0 pt-0)';
   visibility: visible;
 }
 #toc-accordion-wrapper[data-open='false'] {
@@ -266,12 +266,24 @@ a:target-current {
 </style>
 
 <script>
-const isXl = window.matchMedia('(min-width: 1280px)')
+const isXlMedia = window.matchMedia('(min-width: 80em)')
+const SHELL_SCROLLBAR_ALLOWANCE_PX = 20
 
 let ticking = false
 let lastLink: Element | null = null
 let currentTocToggle: HTMLButtonElement | null = null
 let currentTocWrapper: HTMLElement | null = null
+let lastDesktopTocActive: boolean | null = null
+let rootResizeObserver: ResizeObserver | null = null
+
+function isDesktopTocActive(): boolean {
+  if (!isXlMedia.matches) {
+    return false
+  }
+  const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  const containerWidth = document.documentElement.getBoundingClientRect().width
+  return containerWidth >= 80 * rootFontSize - SHELL_SCROLLBAR_ALLOWANCE_PX
+}
 
 function setTocOpen(isOpen: boolean) {
   if (!currentTocToggle || !currentTocWrapper) {
@@ -297,8 +309,12 @@ function prefersReducedMotion(): boolean {
     || document.documentElement.classList.contains('reduce-motion')
 }
 
-function handleBreakpointChange(event: MediaQueryListEvent) {
-  setTocOpen(event.matches)
+function syncDesktopTocMode() {
+  const active = isDesktopTocActive()
+  if (active !== lastDesktopTocActive) {
+    lastDesktopTocActive = active
+    setTocOpen(active)
+  }
   syncFloatingReadingControls()
 }
 
@@ -309,7 +325,7 @@ function syncFloatingReadingControls() {
     return
   }
 
-  const show = !isXl.matches && window.scrollY > 260
+  const show = !isDesktopTocActive() && window.scrollY > 260
   controls.inert = !show
   controls.hidden = !show
   controls.classList.toggle('op-100', show)
@@ -326,7 +342,7 @@ function syncFloatingReadingControls() {
 // Find and scroll to the active link on xl+
 function scrollToActiveLink() {
   const tocList = document.getElementById('toc-links-list')
-  if (tocList && isXl.matches && CSS.supports('selector(:target-current)')) {
+  if (tocList && isDesktopTocActive() && CSS.supports('selector(:target-current)')) {
     const activeLink = tocList.querySelector('a:target-current')
     if (activeLink && activeLink !== lastLink) {
       activeLink.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' })
@@ -424,9 +440,12 @@ function cleanupTocInteractions() {
   document.removeEventListener('click', handleFloatingClick)
   document.removeEventListener('keydown', handleFloatingKeydown)
   currentTocToggle?.removeEventListener('click', handleTocToggleClick)
-  isXl.removeEventListener('change', handleBreakpointChange)
+  isXlMedia.removeEventListener('change', syncDesktopTocMode)
+  rootResizeObserver?.disconnect()
+  rootResizeObserver = null
   currentTocToggle = null
   currentTocWrapper = null
+  lastDesktopTocActive = null
   lastLink = null
   ticking = false
 }
@@ -439,9 +458,14 @@ function setupTocInteractions() {
   if (tocToggle instanceof HTMLButtonElement && tocWrapper instanceof HTMLElement) {
     currentTocToggle = tocToggle
     currentTocWrapper = tocWrapper
-    setTocOpen(isXl.matches)
+    lastDesktopTocActive = isDesktopTocActive()
+    setTocOpen(lastDesktopTocActive)
     currentTocToggle.addEventListener('click', handleTocToggleClick)
-    isXl.addEventListener('change', handleBreakpointChange)
+    isXlMedia.addEventListener('change', syncDesktopTocMode)
+    if (typeof ResizeObserver !== 'undefined') {
+      rootResizeObserver = new ResizeObserver(syncDesktopTocMode)
+      rootResizeObserver.observe(document.documentElement)
+    }
   }
 
   scrollToActiveLink()
