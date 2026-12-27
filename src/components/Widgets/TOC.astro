@@ -16,7 +16,12 @@ const backToTopLabel = currentUI.ariaBackToTop
 const closeLabel = currentUI.ariaClose
 
 const { headings = [] } = Astro.props
-const filteredHeadings = headings.filter(heading => heading.depth >= 1 && heading.depth <= 6)
+const filteredHeadings = headings.filter(heading =>
+  heading.depth >= 1
+  && heading.depth <= 6
+  && heading.text.trim().length > 0
+  && heading.slug.trim().length > 0,
+)
 const minDepth = filteredHeadings.reduce((min, heading) => Math.min(min, heading.depth), 7)
 const normalizedHeadings = filteredHeadings.map(heading => ({
   ...heading,

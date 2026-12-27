@@ -27,10 +27,57 @@ export function isAboutContentFile(file) {
   return ABOUT_CONTENT_PATH_REGEX.test(filePath.replace(/\\/g, '/'))
 }
 
+const VOID_OR_MEDIA_TAGS = new Set([
+  'img',
+  'svg',
+  'picture',
+  'video',
+  'audio',
+  'canvas',
+  'iframe',
+  'object',
+  'embed',
+  'math',
+])
+
+function hasMeaningfulContent(node) {
+  if (!node) {
+    return false
+  }
+  if (node.type === 'text' || node.type === 'raw') {
+    return typeof node.value === 'string' && node.value.trim().length > 0
+  }
+  if (node.type === 'comment') {
+    return false
+  }
+  if (node.type === 'element') {
+    if (VOID_OR_MEDIA_TAGS.has(node.tagName)) {
+      return true
+    }
+    return Array.isArray(node.children) && node.children.some(hasMeaningfulContent)
+  }
+  return true
+}
+
+function stripEmptyHeadings(tree) {
+  visit(tree, 'element', (node, index, parent) => {
+    if (
+      parent
+      && typeof index === 'number'
+      && Object.hasOwn(DEMOTED_TAG, node.tagName)
+      && !hasMeaningfulContent(node)
+    ) {
+      parent.children.splice(index, 1)
+      return index
+    }
+  })
+}
+
 /**
- * Demote Markdown body headings by one level (`h1`..`h5` -> `h2`..`h6`,
- * clamping `h6` at `h6`) whenever a non-about document contains at least one
- * `h1` element.
+ * Strip empty `h1`..`h6` elements (no non-whitespace text and no non-empty
+ * child elements) and then demote Markdown body headings by one level
+ * (`h1`..`h5` -> `h2`..`h6`, clamping `h6` at `h6`) whenever a non-about
+ * document contains at least one remaining `h1` element.
  *
  * Theme article templates already render the entry title as `<h1 class="post-title">`,
  * whereas `about.astro` renders Markdown `<Content />` directly without an outer
@@ -38,6 +85,8 @@ export function isAboutContentFile(file) {
  */
 export function rehypeDemoteHeadings() {
   return (tree, file) => {
+    stripEmptyHeadings(tree)
+
     if (isAboutContentFile(file)) {
       return
     }
