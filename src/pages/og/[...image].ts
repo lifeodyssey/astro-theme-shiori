@@ -174,55 +174,59 @@ export async function getStaticPaths() {
     }),
   )
 
-  if (cacheDir) {
-    const activeFiles = new Set(entries.map(entry => entry.cacheFileName))
-    await pruneStaleOgCache(cacheDir, activeFiles)
-  }
-
-  // Deduplicate misses by content-hashed filename so identical cards render once.
-  const uniqueEntries = new Map<string, OGImageOptions>()
-  for (const entry of entries) {
-    if (!uniqueEntries.has(entry.cacheFileName)) {
-      uniqueEntries.set(entry.cacheFileName, entry.imageOptions)
+  // In dev mode, skip eager full-site batch rendering and cache pruning so
+  // `astro dev` stays fast and `GET` lazily renders only requested OG routes.
+  if (!import.meta.env.DEV) {
+    if (cacheDir) {
+      const activeFiles = new Set(entries.map(entry => entry.cacheFileName))
+      await pruneStaleOgCache(cacheDir, activeFiles)
     }
-  }
 
-  const misses: Array<{ key: string, options: OGImageOptions }> = []
-  if (cacheDir) {
-    const cacheChecks = await Promise.all(
-      Array.from(uniqueEntries.entries(), async ([fileName, imageOptions]) => ({
-        fileName,
-        imageOptions,
-        hit: await hasCachedOgImage(cacheDir, fileName),
-      })),
-    )
-    for (const item of cacheChecks) {
-      if (!item.hit) {
-        misses.push({ key: item.fileName, options: item.imageOptions })
+    // Deduplicate misses by content-hashed filename so identical cards render once.
+    const uniqueEntries = new Map<string, OGImageOptions>()
+    for (const entry of entries) {
+      if (!uniqueEntries.has(entry.cacheFileName)) {
+        uniqueEntries.set(entry.cacheFileName, entry.imageOptions)
       }
     }
-  }
-  else {
-    for (const [fileName, imageOptions] of uniqueEntries.entries()) {
-      misses.push({ key: fileName, options: imageOptions })
-    }
-  }
 
-  if (misses.length > 0) {
-    const rendered = await renderOgImagesInPool(misses, { themeRoot })
-    await Promise.all(
-      Array.from(rendered.entries(), async ([fileName, bytes]) => {
-        if (cacheDir) {
-          const written = await writeCachedOgImage(cacheDir, fileName, bytes)
-          if (!written) {
+    const misses: Array<{ key: string, options: OGImageOptions }> = []
+    if (cacheDir) {
+      const cacheChecks = await Promise.all(
+        Array.from(uniqueEntries.entries(), async ([fileName, imageOptions]) => ({
+          fileName,
+          imageOptions,
+          hit: await hasCachedOgImage(cacheDir, fileName),
+        })),
+      )
+      for (const item of cacheChecks) {
+        if (!item.hit) {
+          misses.push({ key: item.fileName, options: item.imageOptions })
+        }
+      }
+    }
+    else {
+      for (const [fileName, imageOptions] of uniqueEntries.entries()) {
+        misses.push({ key: fileName, options: imageOptions })
+      }
+    }
+
+    if (misses.length > 0) {
+      const rendered = await renderOgImagesInPool(misses, { themeRoot })
+      await Promise.all(
+        Array.from(rendered.entries(), async ([fileName, bytes]) => {
+          if (cacheDir) {
+            const written = await writeCachedOgImage(cacheDir, fileName, bytes)
+            if (!written) {
+              renderedImages.set(fileName, bytes)
+            }
+          }
+          else {
             renderedImages.set(fileName, bytes)
           }
-        }
-        else {
-          renderedImages.set(fileName, bytes)
-        }
-      }),
-    )
+        }),
+      )
+    }
   }
 
   return entries.map(({ slug, imageOptions, cacheFileName }) => ({

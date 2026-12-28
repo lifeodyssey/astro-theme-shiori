@@ -58,7 +58,7 @@ export interface OGImageOptions {
 }
 
 export const DEFAULT_OG_CACHE_DIR = '.astro/og-cache'
-const OG_CACHE_KEY_VERSION = 'v1'
+const OG_CACHE_KEY_VERSION = 'v2'
 const HASHED_CACHE_FILE_RE = /^[0-9a-f]{64}\.(?:png|jpeg|webp)$/
 
 export interface ResolveOgCacheDirOptions {

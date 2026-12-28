@@ -38,46 +38,17 @@ const DEFAULT_DESCRIPTION_FONT: Required<OgFontConfig> = {
   families: ['Noto Sans'],
 }
 
-const NAMED_HTML_ENTITIES: Record<string, string> = {
-  amp: '&',
-  lt: '<',
-  gt: '>',
-  quot: '"',
-  apos: '\'',
-  nbsp: '\u00A0',
-  copy: '\u00A9',
-  reg: '\u00AE',
-  mdash: '\u2014',
-  ndash: '\u2013',
-  hellip: '\u2026',
-  lsquo: '\u2018',
-  rsquo: '\u2019',
-  ldquo: '\u201C',
-  rdquo: '\u201D',
-}
-
-const HTML_ENTITY_RE = /&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g
-
-function decodeHtmlEntities(input: string): string {
-  if (!input.includes('&')) {
-    return input
-  }
-  return input.replace(HTML_ENTITY_RE, (match, entity: string) => {
-    if (entity.startsWith('#x') || entity.startsWith('#X')) {
-      const codePoint = Number.parseInt(entity.slice(2), 16)
-      return Number.isNaN(codePoint) ? match : String.fromCodePoint(codePoint)
-    }
-    if (entity.startsWith('#')) {
-      const codePoint = Number.parseInt(entity.slice(1), 10)
-      return Number.isNaN(codePoint) ? match : String.fromCodePoint(codePoint)
-    }
-    return NAMED_HTML_ENTITIES[entity] ?? match
-  })
-}
-
 const workerModuleUrl = (workerData as { moduleUrl?: string } | null | undefined)?.moduleUrl ?? import.meta.url
 const moduleRequire = createRequire(workerModuleUrl)
 const sharp = moduleRequire('sharp') as typeof SharpType
+const { TextNode } = moduleRequire('node-html-parser') as typeof import('node-html-parser')
+
+export function decodeHtmlEntities(input: string): string {
+  if (!input.includes('&')) {
+    return input
+  }
+  return new TextNode(input).text
+}
 
 interface RasterLogoEntry {
   image: SkImage

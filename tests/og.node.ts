@@ -22,6 +22,7 @@ import {
   writeCachedOgImage,
 } from '../src/utils/og-cache.ts'
 import { renderOgImagesInPool, toOgSlug } from '../src/utils/og-renderer.ts'
+import { decodeHtmlEntities } from '../src/utils/og-worker.ts'
 
 const execFileAsync = promisify(execFile)
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -405,5 +406,74 @@ test('worker-pool batch renderer emits valid 1200x630 multilingual PNGs without 
     assert.equal(metadata.format, 'png', `${task.key} must be PNG format`)
     assert.equal(metadata.width, 1200, `${task.key} width must be 1200`)
     assert.equal(metadata.height, 630, `${task.key} height must be 630`)
+
+    // Verify actual text pixels were rasterized in the lower half (y=260..600)
+    // rather than an empty background [242, 241, 245] (proves zh/en/ja glyphs rendered).
+    const { data, info } = await sharp(bytes)
+      .extract({ left: 60, top: 260, width: 1080, height: 340 })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    let darkTextPixels = 0
+    for (let i = 0; i < data.length; i += info.channels) {
+      if (data[i] < 120 && data[i + 1] < 120 && data[i + 2] < 120) {
+        darkTextPixels += 1
+      }
+    }
+    assert.ok(
+      darkTextPixels > 1000,
+      `${task.key} should render visible text glyphs in the text region (observed ${darkTextPixels} dark pixels)`,
+    )
   }
+
+  // Verify zh, en, and ja outputs are visually distinct from one another.
+  assert.notDeepEqual(rendered.get('zh.png'), rendered.get('en.png'))
+  assert.notDeepEqual(rendered.get('zh.png'), rendered.get('ja.png'))
+  assert.notDeepEqual(rendered.get('en.png'), rendered.get('ja.png'))
+})
+
+test('decodeHtmlEntities decodes full HTML5 named/numeric entities without stripping angle brackets', () => {
+  assert.equal(decodeHtmlEntities('Plain text'), 'Plain text')
+  assert.equal(
+    decodeHtmlEntities('Caf&eacute; &mdash; 100&yen; &trade; &copy; A &amp; B &#x1F680;'),
+    'Café — 100¥ ™ © A & B 🚀',
+  )
+  assert.equal(
+    decodeHtmlEntities('a < b > <tag> &lt;keep&gt;'),
+    'a < b > <tag> <keep>',
+  )
+  // Out-of-range numeric entities must not throw RangeError
+  assert.doesNotThrow(() => decodeHtmlEntities('bad &#99999999; entity'))
+})
+
+test('renderOgImagesInPool rejects promptly when a worker exits prematurely with code 0', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'retypeset-og-exit0-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  const prematureExitWorker = join(root, 'exit-zero-worker.mjs')
+  await writeFile(
+    prematureExitWorker,
+    `import { parentPort } from 'node:worker_threads'\nparentPort?.once('message', () => process.exit(0))\n`,
+  )
+
+  await assert.rejects(
+    renderOgImagesInPool(
+      [{ key: 'a.png', options: { title: 'Test' } }],
+      { workerUrl: pathToFileURL(prematureExitWorker), maxWorkers: 1 },
+    ),
+    /exited unexpectedly with code 0/,
+  )
+})
+
+test('OG route guards eager batch rendering in dev mode and CI cache key includes src/utils/og-*.ts', async () => {
+  const ogRouteSource = await readFile(join(REPO_ROOT, 'src/pages/og/[...image].ts'), 'utf8')
+  assert.ok(
+    ogRouteSource.includes('if (!import.meta.env.DEV)'),
+    'src/pages/og/[...image].ts must skip eager batch rendering in dev mode',
+  )
+
+  const ciYaml = await readFile(join(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8')
+  assert.ok(
+    ciYaml.includes('\'src/utils/og-*.ts\''),
+    '.github/workflows/ci.yml OG cache hashFiles must include src/utils/og-*.ts',
+  )
 })

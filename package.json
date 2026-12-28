@@ -175,6 +175,6 @@
     "*.{js,mjs,ts,astro}": "eslint --fix"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.18.0"
   }
 }

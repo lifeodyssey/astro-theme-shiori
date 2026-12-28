@@ -1,7 +1,7 @@
 import type { OGImageOptions } from './og-cache'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { createRequire, stripTypeScriptTypes } from 'node:module'
+import * as nodeModule from 'node:module'
 import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
@@ -59,7 +59,7 @@ export function resolveOgWorkerUrl(themeRoot?: string): URL {
   }
 
   try {
-    const req = createRequire(import.meta.url)
+    const req = nodeModule.createRequire(import.meta.url)
     const pkgRoot = dirname(req.resolve('retypeset-odyssey/package.json'))
     const fromPkg = join(pkgRoot, 'src/utils/og-worker.ts')
     if (existsSync(fromPkg)) {
@@ -116,13 +116,20 @@ export async function renderOgImagesInPool(
   const workerCount = Math.min(availableParallelism(), maxWorkers, tasks.length)
   const workerUrl = poolOptions.workerUrl ?? resolveOgWorkerUrl(poolOptions.themeRoot)
   const workerPath = workerUrl.protocol === 'file:' ? fileURLToPath(workerUrl) : ''
-  // Node 22 disallows native type-stripping for `.ts` files under `node_modules`.
-  // When installed as a dependency, strip types in memory and spawn an eval worker
-  // while passing `moduleUrl` so `canvaskit-wasm` and `sharp` resolve from the theme package.
-  const useEvalWorker = workerPath.includes('node_modules')
-  const evalWorkerCode = useEvalWorker
-    ? stripTypeScriptTypes(await readFile(workerPath, 'utf8'))
-    : undefined
+  const isTsWorker = workerPath.endsWith('.ts')
+  // Node disallows native type-stripping for `.ts` files under `node_modules`,
+  // and older Node 22 runtimes (<22.18) lack unflagged TS worker support.
+  // Strip types in memory via `stripTypeScriptTypes` and run an eval worker
+  // when needed, passing `moduleUrl` so dependencies resolve from the theme package.
+  const hasNativeTsSupport = Boolean((process.features as { typescript?: string | boolean }).typescript)
+  const useEvalWorker = isTsWorker && (workerPath.includes('node_modules') || !hasNativeTsSupport)
+  let evalWorkerCode: string | undefined
+  if (useEvalWorker) {
+    if (typeof nodeModule.stripTypeScriptTypes !== 'function') {
+      throw new TypeError('Node.js >= 22.18.0 (or stripTypeScriptTypes support) is required to run the OG TypeScript worker')
+    }
+    evalWorkerCode = nodeModule.stripTypeScriptTypes(await readFile(workerPath, 'utf8'))
+  }
   const workers: Worker[] = []
 
   try {
@@ -181,7 +188,7 @@ export async function renderOgImagesInPool(
         worker.on('error', fail)
 
         worker.on('exit', (code) => {
-          if (!settled && code !== 0) {
+          if (!settled) {
             fail(new Error(`OG worker exited unexpectedly with code ${code}`))
           }
         })
