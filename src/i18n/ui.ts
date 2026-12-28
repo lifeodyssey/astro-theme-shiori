@@ -21,6 +21,10 @@ export interface AriaLabels {
   ariaEnterPageNumber: string
   ariaCopyCode: string
   ariaLinkToHeading: string
+  ariaScrollableTable: string
+  ariaScrollableEquation: string
+  ariaFootnotesHeading: string
+  ariaFootnoteBackref: string
 }
 
 export interface Translation extends AriaLabels {
@@ -60,6 +64,10 @@ export interface Translation extends AriaLabels {
   codeCopyFailed?: string
   previousPage?: string
   nextPage?: string
+  paginationJumpPlaceholder?: string
+  footerPoweredBy?: string
+  updatedDatePrefix?: string
+  readingTime?: string
   timelineDescription?: string
   tagsDescription?: string
   categoriesDescription?: string
@@ -126,6 +134,10 @@ export const ui: Record<Language, Translation> = {
     codeCopyFailed: 'Failed to copy code',
     previousPage: 'Previous',
     nextPage: 'Next',
+    paginationJumpPlaceholder: 'Go',
+    footerPoweredBy: 'Powered by {astro} and {retypeset}',
+    updatedDatePrefix: 'updated',
+    readingTime: '{minutes} min',
     timelineDescription: 'Browse all posts, study notes, and journal entries chronologically by year.',
     tagsDescription: 'Browse all blog posts and notes organized by topic tags.',
     categoriesDescription: 'Browse blog posts grouped by system and custom categories.',
@@ -209,6 +221,10 @@ export const ui: Record<Language, Translation> = {
     codeCopyFailed: 'コードのコピーに失敗しました',
     previousPage: '前のページ',
     nextPage: '次のページ',
+    paginationJumpPlaceholder: '移動',
+    footerPoweredBy: '{astro} と {retypeset} で構築',
+    updatedDatePrefix: '更新',
+    readingTime: '{minutes} 分',
     timelineDescription: 'すべての記事、ノート、日記を年別のタイムラインで一覧表示します。',
     tagsDescription: 'トピック別のタグからすべての記事やノートを探索できます。',
     categoriesDescription: '技術・科学・生活などのカテゴリー別に記事を一覧表示します。',
@@ -330,6 +346,10 @@ export const ui: Record<Language, Translation> = {
     codeCopyFailed: '复制代码失败',
     previousPage: '上一页',
     nextPage: '下一页',
+    paginationJumpPlaceholder: '跳转',
+    footerPoweredBy: '由 {astro} 与 {retypeset} 驱动',
+    updatedDatePrefix: '更新于',
+    readingTime: '{minutes} 分钟',
     timelineDescription: '按年份浏览所有文章、笔记与日记的时间线归档。',
     tagsDescription: '按标签浏览博客中的所有技术、科研与生活主题文章。',
     categoriesDescription: '按分类浏览博客中的技术、科研与生活等主题专栏。',

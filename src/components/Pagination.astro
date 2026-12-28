@@ -1,5 +1,5 @@
 ---
-import { getUI } from '@/i18n/ui'
+import { getUI, ui } from '@/i18n/ui'
 import { getPageInfo } from '@/utils/page'
 
 interface Props {
@@ -14,6 +14,7 @@ const { currentLang } = getPageInfo(Astro.url.pathname)
 const currentUI = getUI(currentLang)
 const previousPageLabel = currentUI.previousPage ?? currentUI.ariaPreviousPage
 const nextPageLabel = currentUI.nextPage ?? currentUI.ariaNextPage
+const jumpPlaceholder = currentUI.paginationJumpPlaceholder ?? ui.en.paginationJumpPlaceholder!
 
 // Generate page URL - page 1 has no suffix, others have /2, /3, etc.
 function getPageUrl(page: number): string {
@@ -90,7 +91,7 @@ const visiblePages = getVisiblePages()
                   class="pagination-input"
                   min="1"
                   max={totalPages}
-                  placeholder="Go"
+                  placeholder={jumpPlaceholder}
                   aria-label={currentUI.ariaEnterPageNumber}
                 />
               </div>
@@ -118,7 +119,7 @@ const visiblePages = getVisiblePages()
                   class="pagination-input"
                   min="1"
                   max={totalPages}
-                  placeholder="Go"
+                  placeholder={jumpPlaceholder}
                   aria-label={currentUI.ariaEnterPageNumber}
                 />
               </div>

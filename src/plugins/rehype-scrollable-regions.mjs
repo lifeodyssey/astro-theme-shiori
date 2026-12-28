@@ -1,4 +1,5 @@
 import { visit } from 'unist-util-visit'
+import { getAriaLabels, resolveVFileLocale } from '../i18n/aria.mjs'
 
 function hasClass(node, targetClass) {
   const className = node?.properties?.className
@@ -11,8 +12,13 @@ function hasClass(node, targetClass) {
   return false
 }
 
-export function rehypeScrollableRegions() {
-  return (tree) => {
+export function rehypeScrollableRegions(options = {}) {
+  const { defaultLocale = 'en' } = options
+
+  return (tree, file) => {
+    const locale = resolveVFileLocale(file, defaultLocale)
+    const { ariaScrollableTable, ariaScrollableEquation } = getAriaLabels(locale)
+
     visit(tree, 'element', (node, index, parent) => {
       if (node.tagName === 'table' && parent && typeof index === 'number') {
         if (node._hasScrollWrapper || hasClass(parent, 'table-scroll-wrapper')) {
@@ -27,7 +33,7 @@ export function rehypeScrollableRegions() {
             'className': ['table-scroll-wrapper'],
             'tabIndex': 0,
             'role': 'region',
-            'aria-label': 'Scrollable table',
+            'aria-label': ariaScrollableTable,
           },
           children: [node],
         }
@@ -48,7 +54,7 @@ export function rehypeScrollableRegions() {
           && node.properties['aria-labelledby'] === undefined
           && node.properties.ariaLabelledBy === undefined
         ) {
-          node.properties['aria-label'] = 'Scrollable equation'
+          node.properties['aria-label'] = ariaScrollableEquation
         }
       }
     })

@@ -35,6 +35,10 @@ export const ariaLabels = {
     ariaEnterPageNumber: 'Enter page number',
     ariaCopyCode: 'Copy code',
     ariaLinkToHeading: 'Link to {heading}',
+    ariaScrollableTable: 'Scrollable table',
+    ariaScrollableEquation: 'Scrollable equation',
+    ariaFootnotesHeading: 'Footnotes',
+    ariaFootnoteBackref: 'Back to reference {ref}',
   },
   zh: {
     ariaSiteChrome: '站点侧边栏',
@@ -56,6 +60,10 @@ export const ariaLabels = {
     ariaEnterPageNumber: '输入页码',
     ariaCopyCode: '复制代码',
     ariaLinkToHeading: '链接到 {heading}',
+    ariaScrollableTable: '可滚动表格',
+    ariaScrollableEquation: '可滚动公式',
+    ariaFootnotesHeading: '脚注',
+    ariaFootnoteBackref: '返回引用 {ref}',
   },
   ja: {
     ariaSiteChrome: 'サイトサイドバー',
@@ -77,6 +85,10 @@ export const ariaLabels = {
     ariaEnterPageNumber: 'ページ番号を入力',
     ariaCopyCode: 'コードをコピー',
     ariaLinkToHeading: '{heading} へのリンク',
+    ariaScrollableTable: 'スクロール可能な表',
+    ariaScrollableEquation: 'スクロール可能な数式',
+    ariaFootnotesHeading: '脚注',
+    ariaFootnoteBackref: '参照 {ref} に戻る',
   },
 }
 
@@ -124,6 +136,18 @@ export function getAriaLabels(locale) {
 export function formatHeadingAnchorLabel(locale, headingText) {
   const template = getAriaLabels(locale).ariaLinkToHeading
   return template.replace('{heading}', headingText)
+}
+
+/**
+ * Format a localized accessible label for a GFM footnote back-reference link.
+ */
+export function formatFootnoteBackrefLabel(locale, ref) {
+  const template = getAriaLabels(locale).ariaFootnoteBackref
+  const cleanRef = typeof ref === 'string' ? ref.trim() : ''
+  if (cleanRef) {
+    return template.replace('{ref}', cleanRef)
+  }
+  return template.replace(/\s*\{ref\}\s*/g, '').trim()
 }
 
 /**
