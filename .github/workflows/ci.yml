@@ -103,9 +103,9 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .astro/og-cache
-          key: og-cache-${{ runner.os }}-${{ hashFiles('assets/og-fonts/**', 'public/icons/og-logo.png', 'src/pages/og/**') }}-${{ github.sha }}
+          key: og-cache-${{ runner.os }}-${{ hashFiles('assets/og-fonts/**', 'public/icons/og-logo.png', 'src/pages/og/**', 'src/utils/og-*.ts') }}-${{ github.sha }}
           restore-keys: |
-            og-cache-${{ runner.os }}-${{ hashFiles('assets/og-fonts/**', 'public/icons/og-logo.png', 'src/pages/og/**') }}-
+            og-cache-${{ runner.os }}-${{ hashFiles('assets/og-fonts/**', 'public/icons/og-logo.png', 'src/pages/og/**', 'src/utils/og-*.ts') }}-
             og-cache-${{ runner.os }}-
 
       - name: Build
