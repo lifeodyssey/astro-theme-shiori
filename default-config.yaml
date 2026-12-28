@@ -101,6 +101,8 @@ seo:
     baidu: ''
   # Google Analytics 4 measurement ID (G-XXXXXXXXXX). Not the legacy UA-* form.
   googleAnalyticsID: ''
+  # Skip GA4 initialization for Cloudflare AI Search and headless crawler user agents.
+  filterGaCrawler: false
   # Umami analytics ID (https://cloud.umami.is).
   umamiAnalyticsID: ''
   # Follow.is verification.
@@ -124,6 +126,34 @@ seo:
   llms:
     featured: []
     recentCount: 10
+
+# ---- SEARCH -----------------------------------------------------------------
+search:
+  # Search provider: pagefind | ai-search.
+  provider: pagefind
+  # Cloudflare AI Search public endpoint settings.
+  aiSearch:
+    # Public endpoint base URL (e.g. https://search.zhenjia.dev; trailing slash stripped).
+    endpoint: ''
+    # Maximum number of normalized search results displayed.
+    maxResults: 8
+    # Request timeout in milliseconds before silent fallback to Pagefind.
+    timeoutMs: 5000
+    # Silently fall back to Pagefind on network error, timeout, or non-2xx (e.g. 429).
+    fallbackToPagefind: true
+    # Silently fall back to Pagefind when AI Search returns 0 usable results after noise filtering.
+    fallbackOnEmpty: true
+    # Append `${endpoint}/mcp` to /llms.txt (and localized llms.txt) when endpoint is set.
+    mcpInLlmsTxt: false
+
+# ---- ASK AI -----------------------------------------------------------------
+askAi:
+  # Default off: emits zero DOM, zero CSS, and zero client JS when false.
+  enabled: false
+  # Optional endpoint override; defaults to `search.aiSearch.endpoint`.
+  endpoint: ''
+  # Chat completions request timeout in milliseconds.
+  timeoutMs: 15000
 
 # ---- FOOTER -----------------------------------------------------------------
 footer:

@@ -74,6 +74,23 @@ export interface Translation extends AriaLabels {
   tagTitle?: string
   tagDescription?: string
   categoryDescription?: string
+  askAiTitle?: string
+  askAiIntro?: string
+  askAiPlaceholder?: string
+  askAiPlaceholderLimited?: string
+  askAiLoading?: string
+  askAiProvenance?: string
+  askAiRateLimitTitle?: string
+  askAiRateLimitBody?: string
+  askAiErrorTitle?: string
+  askAiErrorBody?: string
+  askAiOpenSearch?: string
+  askAiRetry?: string
+  askAiReset?: string
+  askAiSend?: string
+  askAiInputLabel?: string
+  askAiCiteLabel?: string
+  askAiStarters?: string[]
 }
 
 export const ui: Record<Language, Translation> = {
@@ -144,6 +161,27 @@ export const ui: Record<Language, Translation> = {
     tagTitle: 'Tag: {tag}',
     tagDescription: 'Browse all posts and notes tagged with "{tag}".',
     categoryDescription: 'Browse all posts in the "{category}" category.',
+    askAiTitle: 'Ask Blog',
+    askAiIntro: 'Answers strictly from published posts on this blog. Pick a starter question:',
+    askAiPlaceholder: 'Ask a question about this blog…',
+    askAiPlaceholderLimited: 'Ask AI is temporarily limited. Try Search instead.',
+    askAiLoading: 'Reading blog posts…',
+    askAiProvenance: 'Based only on articles from this blog',
+    askAiRateLimitTitle: 'AI question limit reached',
+    askAiRateLimitBody: 'Please try again later, or use site search to find articles directly.',
+    askAiErrorTitle: 'Unable to get an answer right now',
+    askAiErrorBody: 'The request timed out or failed. You can still search articles directly.',
+    askAiOpenSearch: 'Open site search',
+    askAiRetry: 'Try again',
+    askAiReset: 'New question',
+    askAiSend: 'Send',
+    askAiInputLabel: 'Ask a question',
+    askAiCiteLabel: 'View source {index}',
+    askAiStarters: [
+      'Summarize the main ideas of this page',
+      'What topics does this blog cover?',
+      'Recommend a few posts to read first',
+    ],
   },
   'es': {
     ...ariaLabels.en,
@@ -231,6 +269,27 @@ export const ui: Record<Language, Translation> = {
     tagTitle: 'タグ：{tag}',
     tagDescription: 'タグ「{tag}」が付いた記事とノートの一覧。',
     categoryDescription: 'カテゴリー「{category}」に属する記事の一覧。',
+    askAiTitle: 'ブログに質問',
+    askAiIntro: 'このブログの公開記事だけをもとに回答します。まずは質問を選んでみてください：',
+    askAiPlaceholder: 'ブログの内容について質問…',
+    askAiPlaceholderLimited: '現在AI質問は利用制限中です。サイト内検索をお試しください。',
+    askAiLoading: '記事を確認しています…',
+    askAiProvenance: '当ブログの記事のみをもとに回答',
+    askAiRateLimitTitle: 'AI質問の利用上限に達しました',
+    askAiRateLimitBody: '時間をおいて再度お試しください。今はサイト内検索で記事を探せます。',
+    askAiErrorTitle: '現在回答を取得できません',
+    askAiErrorBody: 'タイムアウトまたは通信エラーが発生しました。サイト内検索をご利用ください。',
+    askAiOpenSearch: 'サイト内検索を開く',
+    askAiRetry: '再試行',
+    askAiReset: '新しく質問する',
+    askAiSend: '送信',
+    askAiInputLabel: '質問を入力',
+    askAiCiteLabel: '出典 {index} を見る',
+    askAiStarters: [
+      'このページの要点をまとめて',
+      'このブログではどんなテーマを扱っていますか？',
+      '最初に読むおすすめの記事は？',
+    ],
   },
   'ko': {
     ...ariaLabels.en,
@@ -356,6 +415,27 @@ export const ui: Record<Language, Translation> = {
     tagTitle: '标签：{tag}',
     tagDescription: '浏览标签「{tag}」下的全部文章与相关内容。',
     categoryDescription: '浏览「{category}」分类下的全部文章。',
+    askAiTitle: '问博客',
+    askAiIntro: '只根据本站已发文章回答，可以直接点下面一个问题：',
+    askAiPlaceholder: '问一个和博客有关的问题…',
+    askAiPlaceholderLimited: 'AI 问答暂时不可用，请使用站内搜索',
+    askAiLoading: '正在查阅本站文章…',
+    askAiProvenance: '仅依据本站文章回答',
+    askAiRateLimitTitle: '今日免费 AI 额度已用完',
+    askAiRateLimitBody: '稍后再试，现在可以先用站内搜索直接找原文。',
+    askAiErrorTitle: '暂时无法获取回答',
+    askAiErrorBody: '请求超时或服务暂不可用，现在可以先用站内搜索直接找原文。',
+    askAiOpenSearch: '打开站内搜索',
+    askAiRetry: '重试',
+    askAiReset: '重新提问',
+    askAiSend: '发送',
+    askAiInputLabel: '输入问题',
+    askAiCiteLabel: '查看来源 {index}',
+    askAiStarters: [
+      '总结这篇文章的核心观点',
+      '这个博客主要写哪些主题？',
+      '推荐几篇值得先读的文章',
+    ],
   },
   'zh-tw': {
     ...ariaLabels.en,

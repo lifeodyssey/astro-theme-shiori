@@ -1,4 +1,13 @@
 import { z } from 'zod'
+import {
+  DEFAULT_AI_SEARCH_MAX_RESULTS,
+  DEFAULT_AI_SEARCH_TIMEOUT_MS,
+  DEFAULT_ASK_AI_TIMEOUT_MS,
+  MAX_AI_SEARCH_TIMEOUT_MS,
+  MAX_ASK_AI_TIMEOUT_MS,
+  MIN_AI_SEARCH_TIMEOUT_MS,
+  MIN_ASK_AI_TIMEOUT_MS,
+} from './utils/ai-search'
 
 /**
  * Theme configuration schema.
@@ -33,6 +42,32 @@ const LocalizedString = z.union([
   z.string(),
   z.partialRecord(LanguageCode, z.string()),
 ])
+
+const OptionalHttpUrl = z
+  .string()
+  .trim()
+  .refine(
+    (value) => {
+      if (!value) {
+        return true
+      }
+      if (/[?#]/.test(value)) {
+        return false
+      }
+      try {
+        const parsed = new URL(value)
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return false
+        }
+        return !parsed.search && !parsed.hash
+      }
+      catch {
+        return false
+      }
+    },
+    { message: 'Expected an http:// or https:// base URL without query or hash' },
+  )
+  .transform(value => value.replace(/\/+$/, ''))
 
 export const ThemeConfigSchema = z.object({
   site: z.object({
@@ -119,6 +154,7 @@ export const ThemeConfigSchema = z.object({
         })
         .prefault({}),
       googleAnalyticsID: z.string().optional().default(''),
+      filterGaCrawler: z.boolean().optional().default(false),
       umamiAnalyticsID: z.string().optional().default(''),
       cloudflareAnalyticsToken: z.string().optional().default(''),
       follow: z
@@ -167,6 +203,28 @@ export const ThemeConfigSchema = z.object({
       .default([]),
     startYear: z.number().int(),
   }),
+  search: z
+    .object({
+      provider: z.enum(['pagefind', 'ai-search']).optional().default('pagefind'),
+      aiSearch: z
+        .object({
+          endpoint: OptionalHttpUrl.optional().default(''),
+          maxResults: z.number().int().min(1).max(50).optional().default(DEFAULT_AI_SEARCH_MAX_RESULTS),
+          timeoutMs: z.number().int().min(MIN_AI_SEARCH_TIMEOUT_MS).max(MAX_AI_SEARCH_TIMEOUT_MS).optional().default(DEFAULT_AI_SEARCH_TIMEOUT_MS),
+          fallbackToPagefind: z.boolean().optional().default(true),
+          fallbackOnEmpty: z.boolean().optional().default(true),
+          mcpInLlmsTxt: z.boolean().optional().default(false),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
+  askAi: z
+    .object({
+      enabled: z.boolean().optional().default(false),
+      endpoint: OptionalHttpUrl.optional().default(''),
+      timeoutMs: z.number().int().min(MIN_ASK_AI_TIMEOUT_MS).max(MAX_ASK_AI_TIMEOUT_MS).optional().default(DEFAULT_ASK_AI_TIMEOUT_MS),
+    })
+    .prefault({}),
   preload: z
     .object({
       imageHostURL: z.string().optional().default(''),

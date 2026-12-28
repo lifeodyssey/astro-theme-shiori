@@ -150,6 +150,9 @@ jobs:
       - name: Test Pagefind template scoping attributes
         run: pnpm test:pagefind-scoping
 
+      - name: Test Cloudflare AI Search, Ask AI gating, MCP llms.txt, and GA crawler filter
+        run: pnpm test:ai-search
+
       - name: Test compact tag detail header without embedded tag cloud
         run: pnpm test:tag-page-header
 

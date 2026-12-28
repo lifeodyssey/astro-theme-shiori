@@ -91,12 +91,32 @@ Providers: `giscus` (`repo`, `repoId`, `category`, `categoryId`, `mapping`,
 
 ### `seo` (optional)
 `twitterID`; `verification.{google,bing,yandex,baidu}`; `googleAnalyticsID`
-(G-XXXXXXXXXX, not UA-*); `umamiAnalyticsID`; `cloudflareAnalyticsToken`;
+(G-XXXXXXXXXX, not UA-*); `filterGaCrawler` (boolean, default `false` — guards
+the existing GA4 `<script>` block to skip Cloudflare AI Search and headless
+crawler UAs); `umamiAnalyticsID`; `cloudflareAnalyticsToken`;
 `follow.{feedID,userID}`;
 `person.{name,alternateName[],description,jobTitle,email,image,knowsAbout[],alumniOf[],worksFor,sameAs[]}`
 (JSON-LD Person; `name` overrides `site.author`, `image` may be site-relative);
 `llms.featured` (array of post slugs; empty = all default-locale posts in
 `/llms.txt` and `/llms-full.txt`).
+
+### `search` (optional)
+| key | type | default | notes |
+|---|---|---|---|
+| `provider` | `pagefind \| ai-search` | `pagefind` | search modal backend |
+| `aiSearch.endpoint` | string (http/https URL) | `''` | Cloudflare AI Search public endpoint base URL (trailing slash stripped) |
+| `aiSearch.maxResults` | integer 1–50 | `8` | max normalized results displayed |
+| `aiSearch.timeoutMs` | integer 500–60000 | `5000` | request timeout before silent Pagefind fallback |
+| `aiSearch.fallbackToPagefind` | boolean | `true` | silently fall back to Pagefind on error/timeout/429 |
+| `aiSearch.fallbackOnEmpty` | boolean | `true` | silently fall back to Pagefind when 0 usable results remain |
+| `aiSearch.mcpInLlmsTxt` | boolean | `false` | append `${endpoint}/mcp` to `/llms.txt` and localized `llms.txt` |
+
+### `askAi` (optional, default off)
+| key | type | default | notes |
+|---|---|---|---|
+| `enabled` | boolean | `false` | when `false`, emits zero DOM, zero CSS, and zero client JS |
+| `endpoint` | string (http/https URL) | `''` | optional override; defaults to `search.aiSearch.endpoint` |
+| `timeoutMs` | integer 1000–120000 | `15000` | `/chat/completions` timeout |
 
 ### `footer`
 `links`: array of `{ name, url }`. `startYear`: integer (first-published year).

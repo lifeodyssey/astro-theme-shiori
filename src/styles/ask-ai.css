@@ -1,0 +1,702 @@
+/* ============================================================
+   Ask AI ("问博客") — v2 minimal paper pill & bottom sheet
+   Scoped stylesheet: imported only when `askAi.enabled: true`.
+   Mobile-first: single-column reflow (`< 64em` or `@container page-shell`
+   below `calc(64rem - 20px)`, including 200% text zoom) uses the 44x44 FAB
+   and bottom sheet; desktop `shell-lg` activates the right-rail pill and
+   floating popover aligned flush with the fixed right rail.
+   ============================================================ */
+
+.ask-ai-root {
+  --ask-bg: oklch(var(--un-preset-theme-colors-background));
+  --ask-fg: oklch(var(--un-preset-theme-colors-primary));
+  --ask-fg-secondary: oklch(var(--un-preset-theme-colors-secondary));
+  --ask-fg-muted: oklch(var(--un-preset-theme-colors-muted));
+  --ask-highlight: oklch(
+    var(--un-preset-theme-colors-highlight) /
+    var(--un-preset-theme-colors-highlight--alpha)
+  );
+  --ask-surface: color-mix(in oklch, var(--ask-bg) 96%, white);
+  --ask-surface-2: color-mix(in oklch, var(--ask-fg) 6%, var(--ask-bg));
+  --ask-border: color-mix(in oklch, var(--ask-fg) 14%, transparent);
+  --ask-border-strong: color-mix(in oklch, var(--ask-fg) 24%, transparent);
+  --ask-shadow-pill: 0 6px 18px -6px rgba(24, 23, 28, 0.18), 0 1px 3px rgba(24, 23, 28, 0.06);
+  --ask-shadow-panel: 0 18px 44px -14px rgba(24, 23, 28, 0.22), 0 2px 8px rgba(24, 23, 28, 0.06);
+  --ask-warn-bg: #efeae0;
+  --ask-warn-fg: #5c4314;
+  --ask-warn-border: rgba(92, 67, 20, 0.22);
+  --ask-scrim: rgba(28, 27, 30, 0.24);
+}
+
+html.dark .ask-ai-root {
+  --ask-fg-muted: color-mix(in oklch, var(--ask-fg) 76%, var(--ask-bg));
+  --ask-surface: color-mix(in oklch, var(--ask-bg) 94%, var(--ask-fg));
+  --ask-surface-2: color-mix(in oklch, var(--ask-bg) 83%, var(--ask-fg));
+  --ask-border: color-mix(in oklch, var(--ask-fg) 14%, transparent);
+  --ask-border-strong: color-mix(in oklch, var(--ask-fg) 26%, transparent);
+  --ask-shadow-pill: 0 8px 22px -6px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  --ask-shadow-panel: 0 22px 48px -12px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --ask-warn-bg: #2f291e;
+  --ask-warn-fg: #e8c982;
+  --ask-warn-border: rgba(232, 201, 130, 0.24);
+  --ask-scrim: rgba(8, 8, 10, 0.54);
+}
+
+.ask-ai-root,
+.ask-ai-root *,
+.ask-ai-root *::before,
+.ask-ai-root *::after {
+  box-sizing: border-box;
+}
+
+/* Mobile & reflow (< 64em) root scrollbar-gutter reset (specificity 0,1,1 beats
+   `html { scrollbar-gutter: stable }` in global.css regardless of chunk order).
+   Never toggle `html` overflow or scrollbar-gutter on open/close so `page-shell`
+   container width stays strictly invariant across mobile/desktop thresholds. */
+@media (max-width: 63.99875em) {
+  html:has(.ask-ai-root) {
+    scrollbar-gutter: auto;
+  }
+}
+
+/* Mobile & single-column reflow bottom clearance so the 44x44 FAB never overlaps Footer text */
+body {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Mobile bottom-sheet backdrop scrim (shown when open in mobile/reflow mode) */
+.ask-ai-scrim {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: var(--ask-scrim);
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.ask-ai-root[data-open="true"] .ask-ai-scrim {
+  display: block;
+}
+
+/* Mobile & reflow trigger slot (44x44 bottom-right icon button) */
+.ask-ai-fab-slot {
+  position: fixed;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  z-index: 40;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.ask-ai-fab {
+  appearance: none;
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid var(--ask-border-strong);
+  background: var(--ask-surface);
+  color: var(--ask-fg);
+  box-shadow: var(--ask-shadow-pill);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease, color 150ms ease;
+}
+
+.ask-ai-fab:hover {
+  background: var(--ask-surface-2);
+  transform: translateY(-1px);
+}
+
+.ask-ai-fab:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: 2px;
+}
+
+.ask-ai-fab[aria-expanded="true"] {
+  background: var(--ask-fg);
+  color: var(--ask-surface);
+  border-color: var(--ask-fg);
+}
+
+.ask-ai-fab-label {
+  display: none;
+}
+
+.ask-ai-root[data-open="true"] .ask-ai-fab {
+  display: none;
+}
+
+/* Mobile & reflow bottom sheet */
+.ask-ai-panel {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-width: none;
+  max-height: min(76dvh, 456px);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ask-surface);
+  color: var(--ask-fg);
+  border: 1px solid var(--ask-border-strong);
+  border-radius: 12px;
+  box-shadow: var(--ask-shadow-panel);
+  transform-origin: bottom center;
+}
+
+.ask-ai-panel[hidden] {
+  display: none;
+}
+
+/* Panel Header */
+.ask-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ask-border);
+  flex-shrink: 0;
+}
+
+.ask-ai-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ask-fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ask-ai-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ask-ai-icon-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ask-fg-secondary);
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.ask-ai-icon-btn[hidden] {
+  display: none;
+}
+
+.ask-ai-icon-btn:hover {
+  background: var(--ask-surface-2);
+  color: var(--ask-fg);
+}
+
+.ask-ai-icon-btn:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: -2px;
+}
+
+/* Panel Body */
+.ask-ai-body {
+  padding: 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ask-ai-view[hidden] {
+  display: none;
+}
+
+/* Empty / Starter State */
+.ask-ai-intro {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ask-fg-muted);
+}
+
+.ask-ai-starter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ask-ai-starter-btn {
+  appearance: none;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-bg);
+  color: var(--ask-fg);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 9px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.ask-ai-starter-btn:hover {
+  background: var(--ask-surface-2);
+  border-color: var(--ask-border-strong);
+}
+
+.ask-ai-starter-btn:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: 1px;
+}
+
+.ask-ai-starter-btn svg {
+  flex-shrink: 0;
+  color: var(--ask-fg-muted);
+}
+
+/* Answer View */
+.ask-ai-qa {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ask-ai-q-bubble {
+  align-self: flex-end;
+  margin-left: 24px;
+  max-width: calc(100% - 24px);
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--ask-surface-2);
+  color: var(--ask-fg);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.ask-ai-loading {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ask-fg-muted);
+  font-style: italic;
+}
+
+.ask-ai-loading[hidden] {
+  display: none;
+}
+
+.ask-ai-a-block {
+  font-size: 13px;
+  line-height: 1.68;
+  color: var(--ask-fg);
+  overflow-wrap: anywhere;
+}
+
+.ask-ai-a-block p {
+  margin: 0 0 8px;
+}
+
+.ask-ai-a-block p:last-child {
+  margin-bottom: 0;
+}
+
+.ask-ai-cite-chip {
+  appearance: none;
+  border: 0;
+  background: var(--ask-highlight);
+  color: var(--ask-fg);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 4px;
+  margin: 0 1px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.ask-ai-cite-chip:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: 1px;
+}
+
+.ask-ai-prov {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ask-fg-muted);
+}
+
+.ask-ai-prov[hidden] {
+  display: none;
+}
+
+.ask-ai-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ask-border);
+  min-width: 0;
+}
+
+.ask-ai-sources[hidden] {
+  display: none;
+}
+
+.ask-ai-source-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  color: var(--ask-fg-secondary);
+  text-decoration: none;
+  min-width: 0;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ask-ai-source-row:hover {
+  background: var(--ask-bg);
+  color: var(--ask-fg);
+}
+
+.ask-ai-source-row.is-cited {
+  background: var(--ask-surface-2);
+  border-color: var(--ask-border-strong);
+  color: var(--ask-fg);
+}
+
+.ask-ai-source-row:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: 1px;
+}
+
+.ask-ai-source-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.ask-ai-source-lang {
+  font-size: 10.5px;
+  color: var(--ask-fg-muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rate-limit / Error Fallback Card */
+.ask-ai-limit-card {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--ask-warn-bg);
+  color: var(--ask-warn-fg);
+  border: 1px solid var(--ask-warn-border);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.ask-ai-limit-title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.ask-ai-limit-body {
+  margin: 0;
+}
+
+.ask-ai-limit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ask-ai-limit-btn {
+  appearance: none;
+  min-height: 40px;
+  border: 1px solid var(--ask-warn-border);
+  background: var(--ask-surface);
+  color: var(--ask-fg);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.ask-ai-limit-btn[hidden] {
+  display: none;
+}
+
+.ask-ai-limit-btn:hover {
+  background: var(--ask-surface-2);
+}
+
+.ask-ai-limit-btn:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: 2px;
+}
+
+/* Single-line Input Composer */
+.ask-ai-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--ask-border);
+  background: var(--ask-bg);
+  flex-shrink: 0;
+}
+
+.ask-ai-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 1px solid var(--ask-border-strong);
+  background: var(--ask-surface);
+  color: var(--ask-fg);
+  font: inherit;
+  /* 16px on mobile/reflow prevents iOS Safari auto-zoom on focus */
+  font-size: 16px;
+  line-height: 1.35;
+  padding: 9px 11px;
+  border-radius: 8px;
+  caret-color: var(--ask-fg);
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.ask-ai-input::placeholder {
+  color: var(--ask-fg-muted);
+}
+
+.ask-ai-input:focus {
+  border-color: var(--ask-fg);
+}
+
+.ask-ai-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ask-ai-send-btn {
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ask-fg);
+  color: var(--ask-surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: opacity 140ms ease;
+}
+
+.ask-ai-send-btn:hover {
+  opacity: 0.88;
+}
+
+.ask-ai-send-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ask-ai-send-btn:focus-visible {
+  outline: 2px solid var(--ask-fg);
+  outline-offset: 2px;
+}
+
+/* ============================================================
+   Desktop Multi-Column Shell (`shell-lg` = 64em + @container page-shell)
+   Matches PR #101's exact breakpoint so 200% text zoom cleanly reflows
+   back to the mobile 44x44 FAB + bottom sheet above.
+   ============================================================ */
+
+@media (min-width: 64em) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    body {
+      padding-bottom: 0;
+    }
+
+    .ask-ai-root[data-open="true"] .ask-ai-scrim {
+      display: none;
+    }
+
+    .ask-ai-fab-slot {
+      right: max(5rem, calc(50vw - 35rem));
+      bottom: 1.5rem;
+      width: 14rem;
+      justify-content: flex-end;
+    }
+
+    .ask-ai-fab {
+      width: auto;
+      height: 36px;
+      padding: 0 13px 0 11px;
+      border-radius: 999px;
+    }
+
+    .ask-ai-fab-label {
+      display: inline;
+    }
+
+    .ask-ai-root[data-open="true"] .ask-ai-fab {
+      display: inline-flex;
+    }
+
+    /* Floating Q&A Popover — right edge flush with trigger pill & right rail */
+    .ask-ai-panel {
+      left: auto;
+      right: max(5rem, calc(50vw - 35rem));
+      bottom: 4.25rem;
+      width: 316px;
+      max-width: calc(100vw - 2rem);
+      max-height: min(422px, calc(100dvh - 5.5rem));
+      transform-origin: bottom right;
+    }
+
+    .ask-ai-icon-btn {
+      width: 28px;
+      height: 28px;
+    }
+
+    .ask-ai-starter-btn {
+      min-height: 0;
+    }
+
+    .ask-ai-limit-btn {
+      min-height: 0;
+    }
+
+    .ask-ai-foot {
+      padding: 8px 10px;
+    }
+
+    .ask-ai-input {
+      font-size: 13px;
+      padding: 7px 10px;
+    }
+
+    .ask-ai-send-btn {
+      width: 34px;
+      height: 34px;
+    }
+  }
+}
+
+/* Wide desktop (`shell-xl` = 80em + @container page-shell): 348px popover width */
+@media (min-width: 80em) {
+  @container page-shell (min-width: calc(80rem - 20px)) {
+    .ask-ai-panel {
+      width: 348px;
+    }
+  }
+}
+
+/* Tall desktop (e.g. 1440x900): generous height (~410px) whose top edge lands
+   squarely in the inter-link whitespace gap above `标签` / `时间线` so full
+   answers + source rows fit cleanly above the fold without slicing any text. */
+@media (min-width: 64em) and (min-height: 820px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .ask-ai-panel {
+      min-height: min(410px, calc(100dvh - 5.5rem));
+      max-height: min(414px, calc(100dvh - 5.5rem));
+    }
+  }
+}
+
+/* Mid-height desktop (e.g. 1024x768): anchor top edge in the clean whitespace gap between Header and Navbar */
+@media (min-width: 64em) and (min-height: 761px) and (max-height: 819px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .ask-ai-panel {
+      min-height: min(444px, calc(100dvh - 5.5rem));
+      max-height: min(452px, calc(100dvh - 5.5rem));
+    }
+  }
+}
+
+/* Short desktop (e.g. 1024x600, 1280x640): compact bottom offset matching global.css */
+@media (min-width: 64em) and (max-height: 760px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .ask-ai-fab-slot {
+      bottom: 1.25rem;
+    }
+
+    .ask-ai-panel {
+      bottom: 4rem;
+      max-height: min(380px, calc(100dvh - 5rem));
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-ai-fab,
+  .ask-ai-icon-btn,
+  .ask-ai-starter-btn,
+  .ask-ai-source-row,
+  .ask-ai-limit-btn,
+  .ask-ai-input,
+  .ask-ai-send-btn {
+    transition: none;
+  }
+}
+
+html.reduce-motion .ask-ai-fab,
+html.reduce-motion .ask-ai-icon-btn,
+html.reduce-motion .ask-ai-starter-btn,
+html.reduce-motion .ask-ai-source-row,
+html.reduce-motion .ask-ai-limit-btn,
+html.reduce-motion .ask-ai-input,
+html.reduce-motion .ask-ai-send-btn {
+  transition: none;
+}

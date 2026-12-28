@@ -8,6 +8,7 @@ import { ui } from '@/i18n/ui'
 import { withBase } from '@/utils/base'
 import { getPostDescription } from '@/utils/description'
 import {
+  formatLlmsMcpResourceLine,
   getLanguageLabel,
   getLlmsPostSections,
   publicPostUrl,
@@ -57,12 +58,18 @@ export const GET: APIRoute = async ({ params, site }) => {
     `Full text for LLMs: ${fullTextUrl}`,
   ].filter((line): line is string => line !== null)
 
+  const mcpLine = formatLlmsMcpResourceLine(
+    themeConfig.search?.aiSearch?.endpoint || themeConfig.askAi?.endpoint,
+    Boolean(themeConfig.search?.aiSearch?.mcpInLlmsTxt),
+  )
+
   const resourceLines = [
     `- [About](${aboutUrl}): About the author and this blog`,
     `- [RSS Feed](${rssUrl}): Chronological RSS feed`,
     `- [Atom Feed](${atomUrl}): Chronological Atom feed`,
     `- [Sitemap](${sitemapUrl}): Full sitemap index`,
     `- [Full Text Index](${fullTextUrl}): Full Markdown content of featured and recent posts`,
+    ...(mcpLine ? [mcpLine] : []),
     ...(!isRoot ? [`- [All Languages Hub](${rootLlmsUrl}): Root multilingual index`] : []),
   ]
 

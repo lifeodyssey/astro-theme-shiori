@@ -1,0 +1,555 @@
+import type { AiSearchResult } from '@/utils/ai-search'
+import aiSearchModalCSS from '@/styles/ai-search-modal.css?url'
+import {
+  AI_SEARCH_DEBOUNCE_MS,
+  createSearchResultCache,
+  DEFAULT_AI_SEARCH_MAX_RESULTS,
+  DEFAULT_AI_SEARCH_TIMEOUT_MS,
+  MIN_AI_SEARCH_TIMEOUT_MS,
+  normalizeAiSearchResults,
+  normalizeSearchQuery,
+  raceWithAbort,
+  stripMarkdownAndHtml,
+  validateSafeHttpUrl,
+} from '@/utils/ai-search'
+import { ensureStylesheet } from '@/utils/stylesheet'
+
+export interface MountAiSearchOptions {
+  endpoint: string
+  maxResults: number
+  timeoutMs: number
+  fallbackToPagefind: boolean
+  fallbackOnEmpty: boolean
+  basePath: string
+  currentLang: string
+  defaultLocale: string
+  moreLocales: string[]
+  placeholder: string
+  searchLabel: string
+  loadingLabel: string
+  errorLabel: string
+  noResultsLabel: string
+  resultsFoundLabel: string
+}
+
+interface PagefindCoreResultData {
+  url?: string
+  excerpt?: string
+  meta?: {
+    title?: string
+  }
+}
+
+interface PagefindCoreApi {
+  init?: () => Promise<void>
+  search: (query: string) => Promise<{
+    results: Array<{ data: () => Promise<PagefindCoreResultData> }>
+  }>
+}
+
+interface AiSearchController {
+  focusInput: () => void
+  abortPending: () => void
+  cleanup: () => void
+}
+
+const searchCache = createSearchResultCache<AiSearchResult[]>()
+const mountedControllers = new WeakMap<HTMLElement, AiSearchController>()
+const activeCleanups = new Set<() => void>()
+
+let pagefindCorePromise: Promise<PagefindCoreApi> | null = null
+let beforeSwapListenerBound = false
+
+export function ensureAiSearchStylesheet(): Promise<boolean> {
+  return ensureStylesheet(aiSearchModalCSS, 'ai-search-modal-css')
+}
+
+function cleanupAllAiSearchControllers() {
+  for (const cleanup of Array.from(activeCleanups)) {
+    cleanup()
+  }
+}
+
+function bindBeforeSwapCleanup() {
+  if (beforeSwapListenerBound || typeof document === 'undefined') {
+    return
+  }
+  beforeSwapListenerBound = true
+  document.addEventListener('astro:before-swap', cleanupAllAiSearchControllers)
+}
+
+function loadPagefindCore(basePath: string): Promise<PagefindCoreApi> {
+  if (pagefindCorePromise) {
+    return pagefindCorePromise
+  }
+
+  const normalizedBase = basePath.trim().replace(/\/+$/, '')
+  const moduleUrl = `${normalizedBase}/pagefind/pagefind.js`
+
+  const promise = (import(/* @vite-ignore */ moduleUrl) as Promise<PagefindCoreApi>).then(async (mod) => {
+    if (!mod || typeof mod.search !== 'function') {
+      throw new Error('Invalid Pagefind module')
+    }
+    if (typeof mod.init === 'function') {
+      await mod.init()
+    }
+    return mod
+  })
+
+  pagefindCorePromise = promise
+  promise.catch(() => {
+    if (pagefindCorePromise === promise) {
+      pagefindCorePromise = null
+    }
+  })
+  return promise
+}
+
+function createMagnifierIcon(): SVGSVGElement {
+  const svgNs = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNs, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('width', '14')
+  svg.setAttribute('height', '14')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '1.75')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  svg.setAttribute('aria-hidden', 'true')
+
+  const circle = document.createElementNS(svgNs, 'circle')
+  circle.setAttribute('cx', '11')
+  circle.setAttribute('cy', '11')
+  circle.setAttribute('r', '7')
+  const path = document.createElementNS(svgNs, 'path')
+  path.setAttribute('d', 'm20 20-3.5-3.5')
+
+  svg.append(circle, path)
+  return svg
+}
+
+function formatResultCountMessage(count: number, options: MountAiSearchOptions): string {
+  if (count === 0) {
+    return options.noResultsLabel
+  }
+  return `${count} ${options.resultsFoundLabel}`.trim()
+}
+
+function resolvePagefindUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') {
+    return null
+  }
+  try {
+    const resolved = new URL(rawUrl, window.location.origin).href
+    return validateSafeHttpUrl(resolved)
+  }
+  catch {
+    return null
+  }
+}
+
+export function mountAiSearchUI(
+  container: HTMLElement,
+  options: MountAiSearchOptions,
+): AiSearchController {
+  const existing = mountedControllers.get(container)
+  if (existing) {
+    return existing
+  }
+
+  bindBeforeSwapCleanup()
+  container.textContent = ''
+
+  const root = document.createElement('div')
+  root.className = 'ai-search-ui'
+
+  const form = document.createElement('form')
+  form.className = 'ai-search-form'
+  form.setAttribute('role', 'search')
+
+  const iconWrap = document.createElement('span')
+  iconWrap.className = 'ai-search-icon'
+  iconWrap.setAttribute('aria-hidden', 'true')
+  iconWrap.appendChild(createMagnifierIcon())
+
+  const input = document.createElement('input')
+  input.type = 'search'
+  input.className = 'ai-search-input'
+  input.autocomplete = 'off'
+  input.spellcheck = false
+  input.placeholder = options.placeholder
+  input.setAttribute('aria-label', options.searchLabel || 'Search')
+
+  form.append(iconWrap, input)
+
+  const resultsArea = document.createElement('div')
+  resultsArea.className = 'ai-search-results-area'
+  resultsArea.hidden = true
+
+  const messageEl = document.createElement('p')
+  messageEl.className = 'ai-search-message'
+  messageEl.hidden = true
+
+  const resultsList = document.createElement('ol')
+  resultsList.className = 'ai-search-results'
+
+  resultsArea.append(messageEl, resultsList)
+  root.append(form, resultsArea)
+  container.appendChild(root)
+
+  const statusRegion = document.createElement('div')
+  statusRegion.className = 'sr-only'
+  statusRegion.setAttribute('role', 'status')
+  statusRegion.setAttribute('aria-live', 'polite')
+  statusRegion.setAttribute('aria-atomic', 'true')
+  statusRegion.setAttribute('data-ai-search-status', '')
+  if (container.parentElement) {
+    container.insertAdjacentElement('afterend', statusRegion)
+  }
+  else {
+    container.appendChild(statusRegion)
+  }
+
+  const listenerController = new AbortController()
+  const { signal } = listenerController
+
+  let debounceTimerId: number | null = null
+  let cancelActiveRequest: (() => void) | null = null
+  let requestSeq = 0
+  let isSearching = false
+  let disposed = false
+
+  const announce = (text: string) => {
+    if (disposed || !statusRegion.isConnected) {
+      return
+    }
+    statusRegion.textContent = ''
+    window.requestAnimationFrame(() => {
+      if (!disposed && statusRegion.isConnected) {
+        statusRegion.textContent = text
+      }
+    })
+  }
+
+  const clearPendingWork = () => {
+    if (debounceTimerId !== null) {
+      window.clearTimeout(debounceTimerId)
+      debounceTimerId = null
+    }
+    if (cancelActiveRequest) {
+      const cancel = cancelActiveRequest
+      cancelActiveRequest = null
+      cancel()
+    }
+  }
+
+  const clearResults = () => {
+    isSearching = false
+    resultsArea.hidden = true
+    resultsArea.removeAttribute('data-search-source')
+    messageEl.hidden = true
+    messageEl.textContent = ''
+    resultsList.textContent = ''
+    statusRegion.textContent = ''
+  }
+
+  const renderMessage = (text: string, announceToSr = true) => {
+    resultsArea.hidden = false
+    resultsList.textContent = ''
+    messageEl.hidden = false
+    messageEl.textContent = text
+    if (announceToSr) {
+      announce(text)
+    }
+  }
+
+  const renderResults = (items: AiSearchResult[], source: 'ai-search' | 'pagefind') => {
+    isSearching = false
+    resultsArea.hidden = false
+    resultsArea.dataset.searchSource = source
+    resultsList.textContent = ''
+
+    const summary = formatResultCountMessage(items.length, options)
+    messageEl.hidden = false
+    messageEl.textContent = summary
+    announce(summary)
+
+    for (const item of items) {
+      const li = document.createElement('li')
+      li.className = 'ai-search-result'
+
+      const header = document.createElement('div')
+      header.className = 'ai-search-result-header'
+
+      const link = document.createElement('a')
+      link.className = 'ai-search-result-link'
+      link.href = item.url
+      link.textContent = item.title
+      header.appendChild(link)
+
+      if (item.locale && item.locale !== options.currentLang) {
+        const badge = document.createElement('span')
+        badge.className = 'ai-search-result-locale'
+        badge.textContent = item.locale.toUpperCase()
+        header.appendChild(badge)
+      }
+
+      li.appendChild(header)
+
+      if (item.excerpt) {
+        const excerpt = document.createElement('p')
+        excerpt.className = 'ai-search-result-excerpt'
+        excerpt.textContent = item.excerpt
+        li.appendChild(excerpt)
+      }
+
+      resultsList.appendChild(li)
+    }
+  }
+
+  const runPagefindFallback = async (query: string, seq: number) => {
+    try {
+      const pagefind = await loadPagefindCore(options.basePath)
+      if (disposed || seq !== requestSeq) {
+        return
+      }
+
+      const search = await pagefind.search(query)
+      if (disposed || seq !== requestSeq) {
+        return
+      }
+
+      const maxResults = Math.max(1, options.maxResults || DEFAULT_AI_SEARCH_MAX_RESULTS)
+      const rawData = await Promise.all(
+        search.results.slice(0, maxResults).map(entry => entry.data()),
+      )
+      if (disposed || seq !== requestSeq) {
+        return
+      }
+
+      const items: AiSearchResult[] = []
+      for (const data of rawData) {
+        const safeUrl = resolvePagefindUrl(data.url)
+        if (!safeUrl) {
+          continue
+        }
+        const title = stripMarkdownAndHtml(data.meta?.title) || safeUrl
+        const excerpt = stripMarkdownAndHtml(data.excerpt)
+        items.push({
+          url: safeUrl,
+          title,
+          excerpt,
+          score: 0,
+          locale: options.currentLang,
+        })
+      }
+
+      renderResults(items, 'pagefind')
+    }
+    catch (error) {
+      console.error('[SearchModal] Silent Pagefind fallback failed:', error)
+      if (!disposed && seq === requestSeq) {
+        isSearching = false
+        resultsArea.removeAttribute('data-search-source')
+        renderMessage(options.errorLabel)
+      }
+    }
+  }
+
+  const runQuery = async (rawQuery: string) => {
+    const trimmed = rawQuery.trim()
+    clearPendingWork()
+    const seq = ++requestSeq
+
+    if (!trimmed) {
+      clearResults()
+      return
+    }
+
+    const normalizedKey = `${options.currentLang}::${normalizeSearchQuery(trimmed)}`
+    const cached = searchCache.get(normalizedKey)
+    if (cached) {
+      renderResults(cached, 'ai-search')
+      return
+    }
+
+    isSearching = true
+    renderMessage(options.loadingLabel, false)
+    resultsArea.removeAttribute('data-search-source')
+
+    // Each request owns its own AbortController + timeout spanning BOTH headers
+    // and full JSON body read; cleared only in this request's finally block.
+    const controller = new AbortController()
+    const timeoutMs = Math.max(MIN_AI_SEARCH_TIMEOUT_MS, options.timeoutMs || DEFAULT_AI_SEARCH_TIMEOUT_MS)
+    const localTimerId = window.setTimeout(() => {
+      controller.abort()
+    }, timeoutMs)
+
+    const cancelThisRequest = () => {
+      window.clearTimeout(localTimerId)
+      controller.abort()
+    }
+    cancelActiveRequest = cancelThisRequest
+
+    let payload: unknown
+    let ok = false
+
+    try {
+      const response = await raceWithAbort(
+        fetch(`${options.endpoint}/search`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [{ role: 'user', content: trimmed }],
+          }),
+          signal: controller.signal,
+        }),
+        controller.signal,
+      )
+
+      if (disposed || seq !== requestSeq) {
+        return
+      }
+
+      if (response.ok) {
+        payload = await raceWithAbort(response.json() as Promise<unknown>, controller.signal)
+        ok = true
+      }
+    }
+    catch {
+      ok = false
+    }
+    finally {
+      window.clearTimeout(localTimerId)
+      if (cancelActiveRequest === cancelThisRequest) {
+        cancelActiveRequest = null
+      }
+    }
+
+    if (disposed || seq !== requestSeq) {
+      return
+    }
+
+    if (!ok) {
+      if (options.fallbackToPagefind) {
+        await runPagefindFallback(trimmed, seq)
+      }
+      else {
+        isSearching = false
+        renderMessage(options.errorLabel)
+      }
+      return
+    }
+
+    const results = normalizeAiSearchResults(payload, {
+      currentLang: options.currentLang,
+      defaultLocale: options.defaultLocale,
+      moreLocales: options.moreLocales,
+      basePath: options.basePath,
+      maxResults: options.maxResults,
+    })
+
+    if (results.length > 0) {
+      searchCache.set(normalizedKey, results)
+      renderResults(results, 'ai-search')
+      return
+    }
+
+    if (options.fallbackOnEmpty) {
+      await runPagefindFallback(trimmed, seq)
+    }
+    else {
+      renderResults([], 'ai-search')
+    }
+  }
+
+  input.addEventListener('input', () => {
+    requestSeq++
+    clearPendingWork()
+    const value = input.value.trim()
+    if (!value) {
+      clearResults()
+      return
+    }
+    debounceTimerId = window.setTimeout(() => {
+      debounceTimerId = null
+      void runQuery(input.value)
+    }, AI_SEARCH_DEBOUNCE_MS)
+  }, { signal })
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault()
+    void runQuery(input.value)
+  }, { signal })
+
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+      return
+    }
+    const links = Array.from(resultsList.querySelectorAll<HTMLAnchorElement>('.ai-search-result-link'))
+    if (links.length === 0) {
+      return
+    }
+    const active = document.activeElement
+    if (event.key === 'ArrowDown') {
+      if (active === input) {
+        event.preventDefault()
+        links[0].focus()
+        return
+      }
+      const idx = links.indexOf(active as HTMLAnchorElement)
+      if (idx >= 0 && idx < links.length - 1) {
+        event.preventDefault()
+        links[idx + 1].focus()
+      }
+    }
+    else if (event.key === 'ArrowUp') {
+      const idx = links.indexOf(active as HTMLAnchorElement)
+      if (idx === 0) {
+        event.preventDefault()
+        input.focus()
+      }
+      else if (idx > 0) {
+        event.preventDefault()
+        links[idx - 1].focus()
+      }
+    }
+  }, { signal })
+
+  const abortAndResetPending = () => {
+    const wasSearching = isSearching
+    requestSeq++
+    clearPendingWork()
+    if (wasSearching) {
+      clearResults()
+    }
+  }
+
+  const modal = container.closest('dialog')
+  modal?.addEventListener('close', abortAndResetPending, { signal })
+
+  const cleanup = () => {
+    if (disposed) {
+      return
+    }
+    disposed = true
+    requestSeq++
+    isSearching = false
+    clearPendingWork()
+    listenerController.abort()
+    statusRegion.remove()
+    mountedControllers.delete(container)
+    activeCleanups.delete(cleanup)
+  }
+
+  const controller: AiSearchController = {
+    focusInput: () => input.focus(),
+    abortPending: abortAndResetPending,
+    cleanup,
+  }
+
+  mountedControllers.set(container, controller)
+  activeCleanups.add(cleanup)
+  return controller
+}

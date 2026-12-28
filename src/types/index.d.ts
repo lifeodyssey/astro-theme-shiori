@@ -95,6 +95,7 @@ export interface ThemeConfig {
       baidu?: string
     }
     googleAnalyticsID?: string
+    filterGaCrawler?: boolean
     umamiAnalyticsID?: string
     cloudflareAnalyticsToken?: string
     follow?: {
@@ -119,6 +120,22 @@ export interface ThemeConfig {
       featured?: string[]
       recentCount?: number
     }
+  }
+  search?: {
+    provider?: 'pagefind' | 'ai-search'
+    aiSearch?: {
+      endpoint?: string
+      maxResults?: number
+      timeoutMs?: number
+      fallbackToPagefind?: boolean
+      fallbackOnEmpty?: boolean
+      mcpInLlmsTxt?: boolean
+    }
+  }
+  askAi?: {
+    enabled?: boolean
+    endpoint?: string
+    timeoutMs?: number
   }
   footer: {
     links: {

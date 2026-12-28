@@ -1,12 +1,32 @@
 ---
-import { base } from '@/config'
+import { base, defaultLocale, moreLocales, themeConfig } from '@/config'
 import { getUI } from '@/i18n/ui'
+import { normalizeAiSearchEndpoint } from '@/utils/ai-search'
 import { normalizeBase } from '@/utils/base'
 import { getPageInfo } from '@/utils/page'
 
 const normalizedBase = normalizeBase(base)
 const { currentLang } = getPageInfo(Astro.url.pathname)
 const currentUI = getUI(currentLang)
+
+const searchConfig = themeConfig.search
+const aiSearchConfig = searchConfig?.aiSearch
+const aiEndpoint = normalizeAiSearchEndpoint(aiSearchConfig?.endpoint)
+const isAiSearchActive = searchConfig?.provider === 'ai-search' && Boolean(aiEndpoint)
+const aiSearchPayload = isAiSearchActive
+  ? JSON.stringify({
+      endpoint: aiEndpoint,
+      maxResults: aiSearchConfig?.maxResults ?? 8,
+      timeoutMs: aiSearchConfig?.timeoutMs ?? 5000,
+      fallbackToPagefind: aiSearchConfig?.fallbackToPagefind ?? true,
+      fallbackOnEmpty: aiSearchConfig?.fallbackOnEmpty ?? true,
+      currentLang,
+      defaultLocale,
+      moreLocales,
+      noResultsLabel: currentUI.searchNoResults,
+      resultsFoundLabel: currentUI.searchResultsFound,
+    })
+  : undefined
 
 // Input placeholder — librarian's note tone, doubles as empty-state hint.
 const placeholderText: Record<string, string> = {
@@ -46,6 +66,7 @@ const closeLabel = currentUI.ariaClose
       data-base={normalizedBase}
       data-placeholder={inputPlaceholder}
       data-search-label={currentUI.search || 'Search'}
+      data-ai-search={aiSearchPayload}
     ></div>
   </div>
 </dialog>
@@ -184,9 +205,84 @@ function focusSearchInput(modal: HTMLDialogElement, token: number) {
     if (token !== openToken || !modal.open) {
       return
     }
-    const input = modal.querySelector<HTMLInputElement>('.pagefind-ui__search-input')
+    const input = modal.querySelector<HTMLInputElement>('.ai-search-input, .pagefind-ui__search-input')
     input?.focus()
   }, 80)
+}
+
+interface AiSearchDatasetConfig {
+  endpoint: string
+  maxResults: number
+  timeoutMs: number
+  fallbackToPagefind: boolean
+  fallbackOnEmpty: boolean
+  currentLang: string
+  defaultLocale: string
+  moreLocales: string[]
+  noResultsLabel: string
+  resultsFoundLabel: string
+}
+
+async function initAiSearch(modal: HTMLDialogElement, container: HTMLElement, token: number) {
+  const rawConfig = container.dataset.aiSearch
+  if (!rawConfig) {
+    return false
+  }
+
+  let parsed: AiSearchDatasetConfig
+  try {
+    parsed = JSON.parse(rawConfig) as AiSearchDatasetConfig
+  }
+  catch {
+    return false
+  }
+
+  try {
+    const [cssLoaded, aiModule] = await Promise.all([
+      ensureStylesheet(searchModalCSS, 'search-modal-css'),
+      import('virtual:retypeset/ai-search-client'),
+    ])
+    if (!aiModule.mountAiSearchUI || !aiModule.ensureAiSearchStylesheet) {
+      return false
+    }
+    const aiCssLoaded = await aiModule.ensureAiSearchStylesheet()
+    if (!cssLoaded || !aiCssLoaded) {
+      throw new Error('Failed to load search modal stylesheet')
+    }
+
+    if (token !== openToken || !modal.open || !modal.isConnected) {
+      return true
+    }
+
+    aiModule.mountAiSearchUI(container, {
+      endpoint: parsed.endpoint,
+      maxResults: parsed.maxResults,
+      timeoutMs: parsed.timeoutMs,
+      fallbackToPagefind: parsed.fallbackToPagefind,
+      fallbackOnEmpty: parsed.fallbackOnEmpty,
+      basePath: container.dataset.base || '',
+      currentLang: parsed.currentLang,
+      defaultLocale: parsed.defaultLocale,
+      moreLocales: parsed.moreLocales,
+      placeholder: container.dataset.placeholder || 'Type to search...',
+      searchLabel: container.dataset.searchLabel || 'Search',
+      loadingLabel: modal.dataset.loadingLabel || 'Loading search…',
+      errorLabel: modal.dataset.errorLabel || 'Search is unavailable right now. Please try again later.',
+      noResultsLabel: parsed.noResultsLabel || 'No results found',
+      resultsFoundLabel: parsed.resultsFoundLabel || 'results found',
+    })
+
+    setModalStatus(modal, null)
+    focusSearchInput(modal, token)
+    return true
+  }
+  catch (error) {
+    console.error('[SearchModal] Failed to initialize AI Search:', error)
+    if (token === openToken && modal.open && modal.isConnected) {
+      setModalStatus(modal, 'error')
+    }
+    return true
+  }
 }
 
 async function initPagefind(modal: HTMLDialogElement, token: number) {
@@ -251,6 +347,12 @@ async function openSearchModal(trigger?: HTMLElement | null) {
   if (!container || container.childElementCount === 0) {
     setModalStatus(modal, 'loading')
   }
+  if (container?.dataset.aiSearch) {
+    const handled = await initAiSearch(modal, container, token)
+    if (handled) {
+      return
+    }
+  }
   await initPagefind(modal, token)
 }
 
@@ -296,7 +398,8 @@ document.addEventListener('keydown', (e) => {
   if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k')
     return
   const active = document.activeElement as HTMLElement | null
-  const inSearch = active?.classList.contains('pagefind-ui__search-input') ?? false
+  const inSearch = (active?.classList.contains('pagefind-ui__search-input')
+    || active?.classList.contains('ai-search-input')) ?? false
   const inEditable = !!active && (
     active.tagName === 'INPUT'
     || active.tagName === 'TEXTAREA'
