@@ -36,6 +36,22 @@ function parsePositiveNumber(value) {
   return null
 }
 
+function needsDimensionResolution(attributes) {
+  const existingWidth = getAttribute(attributes, 'width')
+  const existingHeight = getAttribute(attributes, 'height')
+
+  if (existingWidth !== undefined && existingHeight !== undefined) {
+    return false
+  }
+  if (existingWidth !== undefined && parsePositiveNumber(existingWidth) === null) {
+    return false
+  }
+  if (existingHeight !== undefined && parsePositiveNumber(existingHeight) === null) {
+    return false
+  }
+  return true
+}
+
 function computeInjectedDimensions(attributes, resolved) {
   const existingWidth = getAttribute(attributes, 'width')
   const existingHeight = getAttribute(attributes, 'height')
@@ -50,17 +66,21 @@ function computeInjectedDimensions(attributes, resolved) {
 
   if (existingWidth !== undefined) {
     const parsedWidth = parsePositiveNumber(existingWidth)
-    const height = parsedWidth !== null
-      ? Math.max(1, Math.round(parsedWidth * (resolved.height / resolved.width)))
-      : resolved.height
-    return { height }
+    if (parsedWidth === null) {
+      return null
+    }
+    return {
+      height: Math.max(1, Math.round(parsedWidth * (resolved.height / resolved.width))),
+    }
   }
 
   const parsedHeight = parsePositiveNumber(existingHeight)
-  const width = parsedHeight !== null
-    ? Math.max(1, Math.round(parsedHeight * (resolved.width / resolved.height)))
-    : resolved.width
-  return { width }
+  if (parsedHeight === null) {
+    return null
+  }
+  return {
+    width: Math.max(1, Math.round(parsedHeight * (resolved.width / resolved.height))),
+  }
 }
 
 function collectRawHtmlImageSrcs(rawHtml, srcs) {
@@ -76,7 +96,7 @@ function collectRawHtmlImageSrcs(rawHtml, srcs) {
     if (!img) {
       return token
     }
-    if (hasAttribute(img.attributes, 'width') && hasAttribute(img.attributes, 'height')) {
+    if (!needsDimensionResolution(img.attributes)) {
       return token
     }
     const src = getAttribute(img.attributes, 'src')
@@ -101,7 +121,7 @@ function applyRawHtmlDimensions(rawHtml, resolvedBySrc) {
     if (!img) {
       return token
     }
-    if (hasAttribute(img.attributes, 'width') && hasAttribute(img.attributes, 'height')) {
+    if (!needsDimensionResolution(img.attributes)) {
       return token
     }
     const src = getAttribute(img.attributes, 'src')
@@ -218,6 +238,7 @@ function createFigure(imgNode, isInGallery = false) {
 
 export function rehypeImageProcessor(options = {}) {
   const shouldResolve = Boolean(options?.resolveDimensions || options?.resolver)
+  const ownsResolver = shouldResolve && !options.resolver
   const resolver = shouldResolve
     ? (options.resolver ?? createImageDimensionsResolver(options))
     : null
@@ -288,7 +309,7 @@ export function rehypeImageProcessor(options = {}) {
         applyImageLoadingAttributes(node, nextIsLeadImage())
         if (resolver) {
           const props = node.properties ?? {}
-          if (!hasAttribute(props, 'width') || !hasAttribute(props, 'height')) {
+          if (needsDimensionResolution(props)) {
             const src = getAttribute(props, 'src')
             if (typeof src === 'string' && src.trim() !== '') {
               hastImgNodes.push({ node, src })
@@ -346,7 +367,9 @@ export function rehypeImageProcessor(options = {}) {
         node.value = applyRawHtmlDimensions(node.value, resolvedBySrc)
       }
 
-      await resolver.flush()
+      if (ownsResolver) {
+        await resolver.flush()
+      }
     })()
   }
 }

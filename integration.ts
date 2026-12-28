@@ -47,11 +47,18 @@ export interface ImageDimensionsOptions {
   cachePath?: string | false
   /**
    * Whether to probe remote `http://` and `https://` images on cache miss.
-   * Set to `false` for cache-only offline mode or air-gapped environments
-   * (can also be disabled via `RETYPESET_IMAGE_DIMENSIONS_OFFLINE=1` or
-   * `RETYPESET_IMAGE_DIMENSIONS_REMOTE=false`).
+   * Defaults to `false` (opt-in) so builds never make unexpected outbound HTTP
+   * probes; local images are still resolved from disk. Can be enabled via
+   * `remote: true` or `RETYPESET_IMAGE_DIMENSIONS_REMOTE=true` (and forced off
+   * via `RETYPESET_IMAGE_DIMENSIONS_OFFLINE=1`).
    */
   remote?: boolean
+  /**
+   * Time-to-live in milliseconds for cached remote image dimensions.
+   * Defaults to 30 days (`2592000000`). Can be overridden via
+   * `RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS`.
+   */
+  cacheTtlMs?: number
   /**
    * Enable or disable build-time image dimension resolution.
    * Defaults to `true` (can be disabled via `RETYPESET_IMAGE_DIMENSIONS=false`).
@@ -448,6 +455,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
               remote: imageDimensionsConfig.remote,
               timeoutMs: imageDimensionsConfig.timeoutMs,
               concurrency: imageDimensionsConfig.concurrency,
+              cacheTtlMs: imageDimensionsConfig.cacheTtlMs,
             })
           : null
 

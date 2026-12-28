@@ -1,6 +1,8 @@
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import { lookup as dnsLookup } from 'node:dns/promises'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { isIP } from 'node:net'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import sharp from 'sharp'
@@ -9,10 +11,14 @@ export const DEFAULT_IMAGE_DIMENSIONS_CACHE = '.astro/image-dimensions.json'
 export const DEFAULT_REMOTE_TIMEOUT_MS = 5000
 export const DEFAULT_REMOTE_CONCURRENCY = 8
 export const DEFAULT_MAX_REMOTE_BYTES = 512 * 1024
+export const DEFAULT_REMOTE_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
+export const DEFAULT_MAX_REDIRECTS = 5
 
 const WINDOWS_DRIVE_RE = /^[a-z]:/i
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
 const HTTP_URL_RE = /^https?:\/\//i
+const BLOCKED_HOSTNAME_SUFFIXES = ['.localhost', '.local', '.internal', '.localdomain']
+const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308])
 
 function parseBooleanEnv(value) {
   if (typeof value !== 'string') {
@@ -37,11 +43,12 @@ function parseBooleanEnv(value) {
  * - `RETYPESET_IMAGE_DIMENSIONS`: `false`/`0` disables dimension resolution completely
  * - `RETYPESET_IMAGE_DIMENSIONS_CACHE`: cache JSON path (`false`/`0` disables disk cache)
  * - `RETYPESET_IMAGE_DIMENSIONS_OFFLINE`: `true`/`1` enables cache-only offline mode (disables remote probing)
- * - `RETYPESET_IMAGE_DIMENSIONS_REMOTE`: `false`/`0` disables remote probing
+ * - `RETYPESET_IMAGE_DIMENSIONS_REMOTE`: `true`/`1` opts in to remote HTTP(S) probing (defaults to `false`)
+ * - `RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS`: positive integer TTL in milliseconds for remote cache entries
  *
  * @param {object} [params]
  * @param {Record<string, string | undefined>} [params.env]
- * @param {boolean | { cachePath?: string | false, remote?: boolean, enabled?: boolean, timeoutMs?: number, concurrency?: number }} [params.option]
+ * @param {boolean | { cachePath?: string | false, remote?: boolean, enabled?: boolean, timeoutMs?: number, concurrency?: number, cacheTtlMs?: number }} [params.option]
  * @param {string} [params.projectRoot]
  */
 export function resolveImageDimensionsConfig({
@@ -84,7 +91,7 @@ export function resolveImageDimensionsConfig({
 
   const envOffline = parseBooleanEnv(env?.RETYPESET_IMAGE_DIMENSIONS_OFFLINE)
   const envRemote = parseBooleanEnv(env?.RETYPESET_IMAGE_DIMENSIONS_REMOTE)
-  let remote = true
+  let remote = false
   if (envOffline === true) {
     remote = false
   }
@@ -103,12 +110,23 @@ export function resolveImageDimensionsConfig({
     ? optionObj.concurrency
     : DEFAULT_REMOTE_CONCURRENCY
 
+  const rawEnvTtl = env?.RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS?.trim()
+  const parsedEnvTtl = rawEnvTtl ? Number(rawEnvTtl) : Number.NaN
+  let cacheTtlMs = DEFAULT_REMOTE_CACHE_TTL_MS
+  if (Number.isFinite(parsedEnvTtl) && parsedEnvTtl > 0) {
+    cacheTtlMs = parsedEnvTtl
+  }
+  else if (typeof optionObj.cacheTtlMs === 'number' && Number.isFinite(optionObj.cacheTtlMs) && optionObj.cacheTtlMs > 0) {
+    cacheTtlMs = optionObj.cacheTtlMs
+  }
+
   return {
     enabled,
     cachePath,
     remote,
     timeoutMs,
     concurrency,
+    cacheTtlMs,
   }
 }
 
@@ -406,6 +424,215 @@ export function parseImageDimensionsFromBuffer(buf) {
   return null
 }
 
+function isPrivateOrReservedIpv4Octets(a, b, c) {
+  if (a === 0 || a === 10 || a === 127 || a >= 224) {
+    return true
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return true
+  }
+  if (a === 169 && b === 254) {
+    return true
+  }
+  if (a === 172 && b >= 16 && b <= 31) {
+    return true
+  }
+  if (a === 192 && b === 168) {
+    return true
+  }
+  if (a === 192 && b === 0 && (c === 0 || c === 2)) {
+    return true
+  }
+  if (a === 198 && (b === 18 || b === 19)) {
+    return true
+  }
+  if (a === 198 && b === 51 && c === 100) {
+    return true
+  }
+  if (a === 203 && b === 0 && c === 113) {
+    return true
+  }
+  return false
+}
+
+function parseIpv6Groups(address) {
+  const withoutZone = address.split('%', 1)[0].toLowerCase()
+  const parts = withoutZone.split('::')
+  if (parts.length > 2) {
+    return null
+  }
+
+  const parseSegment = (segment) => {
+    if (!segment) {
+      return []
+    }
+    const tokens = segment.split(':')
+    const out = []
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i]
+      if (token.includes('.')) {
+        if (i !== tokens.length - 1 || isIP(token) !== 4) {
+          return null
+        }
+        const octets = token.split('.').map(Number)
+        out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3])
+      }
+      else {
+        if (!/^[0-9a-f]{1,4}$/.test(token)) {
+          return null
+        }
+        out.push(Number.parseInt(token, 16))
+      }
+    }
+    return out
+  }
+
+  const head = parseSegment(parts[0])
+  const tail = parts.length === 2 ? parseSegment(parts[1]) : []
+  if (!head || !tail) {
+    return null
+  }
+
+  if (parts.length === 1) {
+    return head.length === 8 ? head : null
+  }
+
+  const missing = 8 - (head.length + tail.length)
+  if (missing < 1) {
+    return null
+  }
+  return [...head, ...Array.from({ length: missing }, () => 0), ...tail]
+}
+
+/**
+ * Returns `true` if `ip` belongs to a loopback, private, link-local,
+ * cloud-metadata, CGNAT, documentation, multicast, or otherwise reserved range.
+ */
+export function isPrivateOrReservedIp(rawIp) {
+  if (typeof rawIp !== 'string') {
+    return true
+  }
+  const trimmed = rawIp.trim().replace(/^\[|\]$/g, '')
+  const withoutZone = trimmed.split('%', 1)[0]
+  const family = isIP(withoutZone)
+
+  if (family === 4) {
+    const octets = withoutZone.split('.').map(Number)
+    return isPrivateOrReservedIpv4Octets(octets[0], octets[1], octets[2])
+  }
+
+  if (family === 6) {
+    const g = parseIpv6Groups(withoutZone)
+    if (!g) {
+      return true
+    }
+    const allZeroPrefix = g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0
+    // :: (unspecified) and ::1 (loopback) and IPv4-compatible ::/96
+    if (allZeroPrefix && g[5] === 0) {
+      if (g[6] === 0 && (g[7] === 0 || g[7] === 1)) {
+        return true
+      }
+      return isPrivateOrReservedIpv4Octets((g[6] >> 8) & 0xFF, g[6] & 0xFF, (g[7] >> 8) & 0xFF)
+    }
+    // IPv4-mapped ::ffff:0:0/96
+    if (allZeroPrefix && g[5] === 0xFFFF) {
+      return isPrivateOrReservedIpv4Octets((g[6] >> 8) & 0xFF, g[6] & 0xFF, (g[7] >> 8) & 0xFF)
+    }
+    // IPv4-translated ::ffff:0:0:0/96
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xFFFF && g[5] === 0) {
+      return isPrivateOrReservedIpv4Octets((g[6] >> 8) & 0xFF, g[6] & 0xFF, (g[7] >> 8) & 0xFF)
+    }
+    // NAT64 64:ff9b::/96 and 64:ff9b:1::/48
+    if (g[0] === 0x0064 && g[1] === 0xFF9B && (g[2] === 0 || g[2] === 1)) {
+      return true
+    }
+    // Discard 100::/64
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) {
+      return true
+    }
+    // Documentation 2001:db8::/32
+    if (g[0] === 0x2001 && g[1] === 0x0DB8) {
+      return true
+    }
+    // Unique local fc00::/7, link-local fe80::/10, site-local fec0::/10, multicast ff00::/8
+    if (
+      (g[0] & 0xFE00) === 0xFC00
+      || (g[0] & 0xFFC0) === 0xFE80
+      || (g[0] & 0xFFC0) === 0xFEC0
+      || (g[0] & 0xFF00) === 0xFF00
+    ) {
+      return true
+    }
+    return false
+  }
+
+  return true
+}
+
+/**
+ * Validate that a remote URL uses http(s), carries no credentials, does not
+ * target localhost/internal hostnames, and resolves exclusively to public IPs.
+ */
+export async function validateRemoteImageUrl(rawUrl, lookupImpl = dnsLookup) {
+  let parsed
+  try {
+    parsed = new URL(rawUrl)
+  }
+  catch {
+    return { ok: false, reason: 'invalid URL' }
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return { ok: false, reason: `disallowed protocol "${parsed.protocol}"` }
+  }
+
+  if (parsed.username || parsed.password) {
+    return { ok: false, reason: 'URL credentials are not allowed' }
+  }
+
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase()
+  if (!host) {
+    return { ok: false, reason: 'empty hostname' }
+  }
+
+  if (host === 'localhost' || BLOCKED_HOSTNAME_SUFFIXES.some(suffix => host.endsWith(suffix))) {
+    return { ok: false, reason: `blocked local/internal host "${host}"` }
+  }
+
+  if (isIP(host) !== 0) {
+    if (isPrivateOrReservedIp(host)) {
+      return { ok: false, reason: `blocked private/reserved IP "${host}"` }
+    }
+    return { ok: true, url: parsed.href }
+  }
+
+  if (typeof lookupImpl === 'function') {
+    let records
+    try {
+      records = await lookupImpl(host, { all: true, verbatim: true })
+    }
+    catch (err) {
+      return {
+        ok: false,
+        reason: `DNS lookup failed for "${host}": ${err instanceof Error ? err.message : String(err)}`,
+      }
+    }
+
+    const list = Array.isArray(records) ? records : (records ? [records] : [])
+    if (list.length === 0) {
+      return { ok: false, reason: `DNS lookup returned no addresses for "${host}"` }
+    }
+    for (const record of list) {
+      const address = typeof record === 'string' ? record : record?.address
+      if (!address || isPrivateOrReservedIp(address)) {
+        return { ok: false, reason: `host "${host}" resolved to private/reserved IP "${address ?? 'unknown'}"` }
+      }
+    }
+  }
+
+  return { ok: true, url: parsed.href }
+}
+
 function createConcurrencyLimiter(limit) {
   let active = 0
   const queue = []
@@ -453,7 +680,11 @@ async function resolveWithSharp(input) {
  * @param {number} [options.timeoutMs]
  * @param {number} [options.concurrency]
  * @param {number} [options.maxBytes]
+ * @param {number} [options.cacheTtlMs]
+ * @param {number} [options.maxRedirects]
  * @param {typeof globalThis.fetch} [options.fetch]
+ * @param {typeof dnsLookup} [options.lookup]
+ * @param {() => number} [options.now]
  * @param {(message: string) => void} [options.warn]
  */
 export function createImageDimensionsResolver({
@@ -462,11 +693,15 @@ export function createImageDimensionsResolver({
   themePublicDir,
   base = '',
   cachePath = resolve(projectRoot, DEFAULT_IMAGE_DIMENSIONS_CACHE),
-  remote = true,
+  remote = false,
   timeoutMs = DEFAULT_REMOTE_TIMEOUT_MS,
   concurrency = DEFAULT_REMOTE_CONCURRENCY,
   maxBytes = DEFAULT_MAX_REMOTE_BYTES,
+  cacheTtlMs = DEFAULT_REMOTE_CACHE_TTL_MS,
+  maxRedirects = DEFAULT_MAX_REDIRECTS,
   fetch: fetchImpl = globalThis.fetch,
+  lookup: lookupImpl = dnsLookup,
+  now = Date.now,
   warn = console.warn,
 } = {}) {
   const resolvedPublicDir = publicDir || resolve(projectRoot, 'public')
@@ -727,11 +962,40 @@ export function createImageDimensionsResolver({
         headers.Range = 'bytes=0-32767'
       }
 
-      const response = await fetchImpl(url, {
-        signal: controller.signal,
-        redirect: 'follow',
-        headers,
-      })
+      let currentUrl = url
+      let response = null
+
+      for (let redirects = 0; ; redirects += 1) {
+        const safety = await validateRemoteImageUrl(currentUrl, lookupImpl)
+        if (!safety.ok) {
+          return { blocked: safety.reason }
+        }
+
+        response = await fetchImpl(safety.url, {
+          signal: controller.signal,
+          redirect: 'manual',
+          headers,
+        })
+
+        if (REDIRECT_STATUS_CODES.has(response.status)) {
+          await response.body?.cancel?.().catch(() => undefined)
+          const location = response.headers?.get?.('location')
+          if (!location) {
+            return { httpStatus: response.status }
+          }
+          if (redirects >= maxRedirects) {
+            return { blocked: `exceeded maximum of ${maxRedirects} redirects` }
+          }
+          try {
+            currentUrl = new URL(location, safety.url).href
+          }
+          catch {
+            return { blocked: `invalid redirect location "${location}"` }
+          }
+          continue
+        }
+        break
+      }
 
       if (useRange && response.status === 416) {
         await response.body?.cancel?.().catch(() => undefined)
@@ -803,7 +1067,10 @@ export function createImageDimensionsResolver({
     }
 
     stats.failed += 1
-    if (result.httpStatus) {
+    if (result.blocked) {
+      warnOnce(url, `Blocked remote image probe for "${url}" (${result.blocked}); leaving dimensions unset`)
+    }
+    else if (result.httpStatus) {
       warnOnce(url, `Remote image "${url}" returned HTTP ${result.httpStatus}; leaving dimensions unset`)
     }
     else if (result.nonImageContentType) {
@@ -824,10 +1091,21 @@ export function createImageDimensionsResolver({
     return null
   }
 
+  function isRemoteCacheEntryFresh(entry) {
+    if (!isValidDimensions(entry)) {
+      return false
+    }
+    if (typeof entry.cachedAt !== 'number' || !Number.isFinite(entry.cachedAt)) {
+      return false
+    }
+    const ageMs = now() - entry.cachedAt
+    return ageMs >= 0 && ageMs <= cacheTtlMs
+  }
+
   async function resolveRemote(url) {
     const cache = await ensureCacheLoaded()
     const cached = cache[url]
-    if (isValidDimensions(cached)) {
+    if (isRemoteCacheEntryFresh(cached)) {
       stats.hits += 1
       return { width: cached.width, height: cached.height }
     }
@@ -840,7 +1118,7 @@ export function createImageDimensionsResolver({
     stats.misses += 1
     const dims = await limitRemote(() => fetchRemoteDimensions(url))
     if (isValidDimensions(dims)) {
-      cache[url] = { width: dims.width, height: dims.height }
+      cache[url] = { width: dims.width, height: dims.height, cachedAt: now() }
       dirty = true
       stats.remoteResolved += 1
       return dims
