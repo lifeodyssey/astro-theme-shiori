@@ -12,13 +12,13 @@
   --at-apply: 'mt-1.4 leading-3.6';
 }
 #waline .wl-panel {
-  --at-apply: 'm-0 border-secondary/25 rounded-lg bg-transparent'
+  --at-apply: 'm-0 uno-input-border rounded-lg bg-transparent hover:border-secondary focus-within:border-primary'
 }
 #waline .wl-header {
   --at-apply: 'p-0';
 }
 #waline .wl-header-item {
-  --at-apply: 'border-b border-primary/25 border-solid';
+  --at-apply: 'border-b border-muted border-solid hover:border-secondary focus-within:border-primary';
 }
 #waline .wl-header label {
   --at-apply: 'text-3';
@@ -58,7 +58,7 @@
   --at-apply: 'border-secondary/25';
 }
 #waline .wl-gif-popup input {
-  --at-apply: 'border-secondary/25 bg-background';
+  --at-apply: 'uno-input-border bg-background hover:border-secondary focus:border-primary';
 }
 #waline .wl-gif-popup input::placeholder {
   --at-apply: 'text-3.5 c-muted';
@@ -67,7 +67,7 @@
   --at-apply: 'scrollbar-hidden';
 }
 #waline .wl-btn {
-  --at-apply: 'duration-150 hover:border-secondary/80';
+  --at-apply: 'duration-150 hover:border-secondary active:border-primary';
 }
 #waline .wl-meta-head {
   --at-apply: 'px-0 py-3';

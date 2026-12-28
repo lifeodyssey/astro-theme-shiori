@@ -149,15 +149,15 @@ const visiblePages = getVisiblePages()
 
 <style>
 .pagination {
-  --at-apply: 'mt-10 mb-6';
+  --at-apply: 'mt-10 mb-6 max-w-full';
 }
 
 .pagination-inner {
-  --at-apply: 'flex items-center justify-center gap-0';
+  --at-apply: 'flex flex-wrap items-center justify-center max-w-full gap-x-0 gap-y-2';
 }
 
 .pagination-btn {
-  --at-apply: 'flex items-center gap-1 px-3 py-2 text-sm c-secondary hover:c-primary transition-colors duration-200';
+  --at-apply: 'flex items-center justify-center gap-1 px-2 sm:px-3 py-2 min-w-8 min-h-9 text-sm c-secondary hover:c-primary transition-colors duration-200';
   letter-spacing: 0.05em;
 }
 
@@ -174,11 +174,11 @@ const visiblePages = getVisiblePages()
 }
 
 .pagination-pages {
-  --at-apply: 'flex items-center gap-0 border-l border-r border-secondary/30';
+  --at-apply: 'contents sm:flex sm:flex-wrap sm:items-center sm:justify-center sm:gap-0 sm:max-w-full sm:min-w-0 sm:border-l sm:border-r sm:border-secondary/30';
 }
 
 .pagination-page {
-  --at-apply: 'min-w-9 h-9 flex items-center justify-center text-sm c-secondary hover:c-primary transition-colors duration-200 font-serif';
+  --at-apply: 'min-w-8 sm:min-w-9 h-9 px-1 flex items-center justify-center text-sm c-secondary hover:c-primary transition-colors duration-200 font-serif';
 }
 
 .pagination-page.current {
@@ -189,7 +189,7 @@ const visiblePages = getVisiblePages()
 }
 
 .pagination-ellipsis-wrapper {
-  --at-apply: 'relative flex items-center';
+  --at-apply: 'relative flex items-center max-w-full';
 }
 
 .pagination-ellipsis {
@@ -202,7 +202,7 @@ const visiblePages = getVisiblePages()
 }
 
 .pagination-input {
-  --at-apply: 'absolute top-0 left-0 w-12 h-9 text-sm text-center rounded c-primary bg-secondary/10 border border-secondary/30 outline-none transition-[opacity,border-color] duration-200 opacity-0 invisible font-serif';
+  --at-apply: 'absolute top-0 left-0 w-0 max-w-full h-9 text-sm text-center rounded c-primary bg-secondary/10 border border-secondary/30 outline-none transition-[opacity,border-color] duration-200 opacity-0 invisible overflow-hidden pointer-events-none font-serif';
 }
 
 .pagination-input:focus {
@@ -215,7 +215,7 @@ const visiblePages = getVisiblePages()
 }
 
 .pagination-input.active {
-  --at-apply: 'static opacity-100 visible';
+  --at-apply: 'static w-12 max-w-full opacity-100 visible overflow-visible pointer-events-auto';
 }
 
 /* Hide number input spinners */
