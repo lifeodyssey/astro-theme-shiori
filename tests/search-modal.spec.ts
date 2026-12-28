@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 
-const BASE_URL = 'http://localhost:4321'
+const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:4321'
 
 async function tabToElement(page: Page, selector: string, maxTabs = 40) {
   for (let i = 0; i < maxTabs; i++) {
@@ -479,5 +479,94 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
     expect(styleState.modalLinks).toBe(1)
     expect(styleState.pagefindLinks).toBe(1)
     expect(styleState.borderBottom).toBe('solid')
+  })
+
+  test('Pagefind modal shows no badge on same-language hits, collapses same-slug duplicates with cross-language badge, and has zero overflow at 320/375/1440px in light & dark mode', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${BASE_URL}/`, { waitUntil: 'networkidle' })
+    await page.locator('#search-button').click()
+
+    const modal = page.locator('#search-modal')
+    const searchInput = modal.locator('.pagefind-ui__search-input')
+    await expect(searchInput).toBeVisible()
+
+    // 1. Standard per-locale Pagefind query on / (zh) shows same-language card with NO badge
+    await searchInput.fill('关于')
+    const results = modal.locator('.pagefind-ui__results')
+    await expect(results).toBeVisible()
+    await expect(results.locator('.pagefind-ui__result:not([hidden])')).toHaveCount(1)
+    await expect(results.locator('[data-multilingual-badge]')).toHaveCount(0)
+
+    // 2. When duplicate same-slug translations + monolingual EN hit render inside Pagefind results,
+    // MutationObserver reconciles them using the shared multilingual contract
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>('#search-modal .pagefind-ui__search-input')!
+      input.value = 'coding agent cost'
+      const list = document.querySelector('#search-modal .pagefind-ui__results')!
+      const makeRow = (href: string, title: string, excerpt: string) => {
+        const li = document.createElement('li')
+        li.className = 'pagefind-ui__result'
+        const inner = document.createElement('div')
+        inner.className = 'pagefind-ui__result-inner'
+        const titleP = document.createElement('p')
+        titleP.className = 'pagefind-ui__result-title'
+        const a = document.createElement('a')
+        a.className = 'pagefind-ui__result-link'
+        a.href = href
+        a.textContent = title
+        titleP.appendChild(a)
+        const excP = document.createElement('p')
+        excP.className = 'pagefind-ui__result-excerpt'
+        excP.textContent = excerpt
+        inner.append(titleP, excP)
+        li.appendChild(inner)
+        return li
+      }
+      list.textContent = ''
+      list.append(
+        makeRow('/en/posts/monolingual-en', 'Monolingual English Post', 'High-relevance English-only post.'),
+        makeRow('/en/posts/agent-cost', 'Agent Cost EN', 'English translation'),
+        makeRow('/posts/agent-cost', 'Agent 成本优化', '中文版成本优化'),
+        makeRow('/ja/posts/agent-cost', 'エージェント最適化', '日本語版最適化'),
+      )
+    })
+
+    const visibleRows = results.locator('.pagefind-ui__result:not([hidden])')
+    await expect(visibleRows).toHaveCount(2)
+    await expect(visibleRows.nth(0).locator('.pagefind-ui__result-link')).toHaveText('Monolingual English Post')
+    await expect(visibleRows.nth(0).locator('[data-multilingual-badge]')).toHaveText('EN')
+    await expect(visibleRows.nth(1).locator('.pagefind-ui__result-link')).toHaveText('Agent 成本优化')
+    await expect(visibleRows.nth(1).locator('[data-multilingual-badge]')).toHaveCount(0)
+
+    // 3. Zero horizontal overflow at 320px, 375px, 1440px in light & dark mode
+    for (const theme of ['light', 'dark'] as const) {
+      for (const vp of [
+        { width: 320, height: 568 },
+        { width: 375, height: 812 },
+        { width: 1440, height: 900 },
+      ]) {
+        await page.setViewportSize(vp)
+        await page.evaluate((mode) => {
+          document.documentElement.classList.toggle('dark', mode === 'dark')
+        }, theme)
+
+        const overflow = await page.evaluate(() => {
+          const dialog = document.getElementById('search-modal')!
+          const list = dialog.querySelector('.pagefind-ui__results')!
+          return {
+            docScrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            dialogScrollWidth: dialog.scrollWidth,
+            dialogClientWidth: dialog.clientWidth,
+            listScrollWidth: list.scrollWidth,
+            listClientWidth: list.clientWidth,
+          }
+        })
+
+        expect(overflow.docScrollWidth, `doc overflow at ${vp.width}px ${theme}`).toBeLessThanOrEqual(overflow.innerWidth)
+        expect(overflow.dialogScrollWidth, `dialog overflow at ${vp.width}px ${theme}`).toBeLessThanOrEqual(overflow.dialogClientWidth + 1)
+        expect(overflow.listScrollWidth, `results list overflow at ${vp.width}px ${theme}`).toBeLessThanOrEqual(overflow.listClientWidth + 1)
+      }
+    }
   })
 })

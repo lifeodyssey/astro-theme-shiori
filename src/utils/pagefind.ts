@@ -1,3 +1,5 @@
+import { collapseAndRankSearchResults } from '@/utils/multilingual-search'
+
 export interface PagefindInputOptions {
   searchLabel?: string
   placeholder?: string
@@ -7,6 +9,10 @@ export interface MountPagefindOptions extends PagefindInputOptions {
   element: string
   showImages?: boolean
   showSubResults?: boolean
+  currentLang?: string
+  defaultLocale?: string
+  moreLocales?: readonly string[]
+  basePath?: string
 }
 
 type PagefindWindow = Window & {
@@ -19,6 +25,8 @@ type PagefindWindow = Window & {
 
 const STATUS_DEBOUNCE_MS = 250
 const STATUS_REGION_ATTR = 'data-pagefind-status'
+const MULTILINGUAL_BADGE_ATTR = 'data-multilingual-badge'
+const MULTILINGUAL_COLLAPSED_ATTR = 'data-multilingual-collapsed'
 const TRANSIENT_LOADING_PATTERNS = [
   /^(?:searching\b|loading\b|正在搜索|正在搜尋|検索中)/i,
   /を検索しています$/u,
@@ -75,35 +83,56 @@ function ensureStatusRegion(container: HTMLElement): HTMLElement {
   return statusRegion
 }
 
-function nodeTouchesMessage(node: Node | null): boolean {
+function nodeTouchesSelector(
+  node: Node | null,
+  matchSelector: string,
+  ancestorSelector: string,
+  descendantSelector = matchSelector,
+): boolean {
   if (!node) {
     return false
   }
   if (node instanceof Element) {
-    return node.matches('.pagefind-ui__message')
-      || Boolean(node.closest('.pagefind-ui__message'))
-      || Boolean(node.querySelector('.pagefind-ui__message'))
+    return node.matches(matchSelector)
+      || Boolean(node.closest(ancestorSelector))
+      || Boolean(node.querySelector(descendantSelector))
   }
-  return Boolean(node.parentElement?.closest('.pagefind-ui__message'))
+  return Boolean(node.parentElement?.closest(ancestorSelector))
 }
 
-function hasMessageMutation(records: MutationRecord[]): boolean {
+function hasMatchingMutation(
+  records: MutationRecord[],
+  matcher: (node: Node | null) => boolean,
+): boolean {
   for (const record of records) {
-    if (nodeTouchesMessage(record.target)) {
+    if (matcher(record.target)) {
       return true
     }
     for (const node of Array.from(record.addedNodes)) {
-      if (nodeTouchesMessage(node)) {
+      if (matcher(node)) {
         return true
       }
     }
     for (const node of Array.from(record.removedNodes)) {
-      if (nodeTouchesMessage(node)) {
+      if (matcher(node)) {
         return true
       }
     }
   }
   return false
+}
+
+function nodeTouchesMessage(node: Node | null): boolean {
+  return nodeTouchesSelector(node, '.pagefind-ui__message', '.pagefind-ui__message')
+}
+
+function nodeTouchesResults(node: Node | null): boolean {
+  return nodeTouchesSelector(
+    node,
+    '.pagefind-ui__results, .pagefind-ui__result, .pagefind-ui__result-link',
+    '.pagefind-ui__results',
+    '.pagefind-ui__results, .pagefind-ui__result',
+  )
 }
 
 export function isTransientPagefindMessage(messageEl: Element | null, text: string): boolean {
@@ -123,6 +152,155 @@ export function isTransientPagefindMessage(messageEl: Element | null, text: stri
   }
 
   return TRANSIENT_LOADING_PATTERNS.some(pattern => pattern.test(normalized))
+}
+
+function resolvePagefindCurrentLang(options: MountPagefindOptions): string {
+  if (options.currentLang?.trim()) {
+    return options.currentLang.trim()
+  }
+  if (typeof document !== 'undefined') {
+    const htmlLang = document.documentElement.getAttribute('lang')?.trim().toLowerCase() ?? ''
+    if (htmlLang === 'zh-tw' || htmlLang === 'zh-hk') {
+      return 'zh-tw'
+    }
+    if (htmlLang) {
+      return htmlLang.split('-')[0]
+    }
+  }
+  return options.defaultLocale?.trim() || 'zh'
+}
+
+function updatePagefindResultBadge(titleEl: Element | null, badgeText: string | null) {
+  if (!titleEl) {
+    return
+  }
+  const existing = titleEl.querySelector<HTMLElement>(`:scope > [${MULTILINGUAL_BADGE_ATTR}]`)
+  if (!badgeText) {
+    existing?.remove()
+    return
+  }
+  if (existing) {
+    if (existing.textContent !== badgeText) {
+      existing.textContent = badgeText
+    }
+    return
+  }
+  const badge = document.createElement('span')
+  badge.className = 'pagefind-ui__result-locale'
+  badge.setAttribute(MULTILINGUAL_BADGE_ATTR, '')
+  badge.textContent = badgeText
+  titleEl.appendChild(badge)
+}
+
+export function reconcilePagefindResults(
+  container: HTMLElement,
+  options: MountPagefindOptions,
+): void {
+  const resultsList = container.querySelector<HTMLElement>('.pagefind-ui__results')
+  if (!resultsList) {
+    return
+  }
+
+  const rawItems = Array.from(resultsList.querySelectorAll<HTMLElement>(':scope > .pagefind-ui__result'))
+  if (rawItems.length === 0) {
+    return
+  }
+
+  const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''
+  const resolved: Array<{
+    url: string
+    score: number
+    excerpt: string
+    element: HTMLElement
+    titleEl: Element | null
+  }> = []
+
+  for (let i = 0; i < rawItems.length; i++) {
+    const li = rawItems[i]
+    if (li.querySelector('.pagefind-ui__loading')) {
+      continue
+    }
+    const titleEl = li.querySelector('.pagefind-ui__result-title')
+    const link = titleEl?.querySelector<HTMLAnchorElement>('.pagefind-ui__result-link')
+      ?? li.querySelector<HTMLAnchorElement>('.pagefind-ui__result-link')
+    const rawHref = link?.getAttribute('href')?.trim()
+    if (!rawHref) {
+      continue
+    }
+
+    let resolvedUrl = rawHref
+    if (origin) {
+      try {
+        resolvedUrl = new URL(rawHref, origin).href
+      }
+      catch {
+        resolvedUrl = rawHref
+      }
+    }
+
+    const excerpt = li.querySelector('.pagefind-ui__result-excerpt')?.textContent?.trim() ?? ''
+    resolved.push({
+      url: resolvedUrl,
+      score: rawItems.length - i,
+      excerpt,
+      element: li,
+      titleEl,
+    })
+  }
+
+  if (resolved.length === 0) {
+    return
+  }
+
+  const query = container.querySelector<HTMLInputElement>('.pagefind-ui__search-input')?.value ?? ''
+  const collapsed = collapseAndRankSearchResults(resolved, {
+    query,
+    currentLang: resolvePagefindCurrentLang(options),
+    defaultLocale: options.defaultLocale ?? 'zh',
+    moreLocales: options.moreLocales ?? ['en', 'ja'],
+    basePath: options.basePath ?? '',
+    siteOrigins: origin ? [origin] : undefined,
+  })
+
+  const winnerByElement = new Map(collapsed.map(entry => [entry.item.element, entry]))
+  for (const candidate of resolved) {
+    const winner = winnerByElement.get(candidate.element)
+    if (winner) {
+      if (candidate.element.hidden) {
+        candidate.element.hidden = false
+      }
+      if (candidate.element.hasAttribute(MULTILINGUAL_COLLAPSED_ATTR)) {
+        candidate.element.removeAttribute(MULTILINGUAL_COLLAPSED_ATTR)
+      }
+      updatePagefindResultBadge(candidate.titleEl, winner.langBadge)
+    }
+    else {
+      if (!candidate.element.hidden) {
+        candidate.element.hidden = true
+      }
+      if (!candidate.element.hasAttribute(MULTILINGUAL_COLLAPSED_ATTR)) {
+        candidate.element.setAttribute(MULTILINGUAL_COLLAPSED_ATTR, 'true')
+      }
+      updatePagefindResultBadge(candidate.titleEl, null)
+    }
+  }
+
+  // Only adjust DOM order when collapsing promoted a lower-indexed variant
+  // ahead of another visible card, so normal per-locale queries touch zero DOM order.
+  const desiredVisibleOrder = collapsed.map(entry => entry.item.element)
+  const currentVisibleOrder = resolved
+    .map(entry => entry.element)
+    .filter(el => winnerByElement.has(el))
+
+  const needsReorder = desiredVisibleOrder.length === currentVisibleOrder.length
+    && desiredVisibleOrder.some((el, idx) => currentVisibleOrder[idx] !== el)
+
+  if (needsReorder) {
+    const firstChild = resultsList.firstChild
+    for (const el of desiredVisibleOrder) {
+      resultsList.insertBefore(el, firstChild)
+    }
+  }
 }
 
 export function applyPagefindInputAttributes(
@@ -154,7 +332,21 @@ function attachPagefindController(
   let debounceTimerId: number | null = null
   let announceRafId: number | null = null
   let inputRafId: number | null = null
+  let isReconciling = false
   let disposed = false
+
+  function runResultReconciliation() {
+    if (isReconciling || disposed || !container.isConnected) {
+      return
+    }
+    isReconciling = true
+    try {
+      reconcilePagefindResults(container, options)
+    }
+    finally {
+      isReconciling = false
+    }
+  }
 
   function clearPendingAnnouncement() {
     if (debounceTimerId !== null) {
@@ -213,12 +405,19 @@ function attachPagefindController(
       cleanup()
       return
     }
+    if (isReconciling) {
+      return
+    }
 
     if (!inputConfigured && applyPagefindInputAttributes(container, options)) {
       inputConfigured = true
     }
 
-    if (hasMessageMutation(records)) {
+    if (hasMatchingMutation(records, nodeTouchesResults)) {
+      runResultReconciliation()
+    }
+
+    if (hasMatchingMutation(records, nodeTouchesMessage)) {
       scheduleStatusAnnouncement()
     }
   })
@@ -308,6 +507,7 @@ export function mountPagefindUI(
   })
 
   applyPagefindInputAttributes(container, options)
+  reconcilePagefindResults(container, options)
 
   return true
 }

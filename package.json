@@ -91,6 +91,7 @@
     "test:feed-images": "tsx --test tests/feed-images.node.ts",
     "test:pagefind-scoping": "tsx --test tests/pagefind-scoping.node.ts",
     "test:ai-search": "tsx --test tests/ai-search.node.ts",
+    "test:multilingual-search": "tsx --test tests/multilingual-search.node.ts",
     "test:tag-page-header": "tsx --test tests/tag-page-compact-header.node.ts",
     "test:variant-group": "tsx --test tests/unocss-variant-group.node.ts",
     "test:widget-gating": "tsx --test tests/widget-gating.node.ts"

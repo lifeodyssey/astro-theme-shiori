@@ -195,7 +195,7 @@ test('URL safety validation and noise URL filtering block feeds, indexes, and un
   }
 })
 
-test('normalizeAiSearchResults deduplicates URLs keeping highest score, prioritizes current locale, and strips HTML/Markdown', () => {
+test('normalizeAiSearchResults collapses same-slug translations, ranks by pure relevance, and strips HTML/Markdown', () => {
   const payload = {
     success: true,
     result: {
@@ -249,37 +249,53 @@ test('normalizeAiSearchResults deduplicates URLs keeping highest score, prioriti
             metadata: { title: 'エージェント最適化' },
           },
         },
+        {
+          id: 'en-only',
+          score: 0.92,
+          text: '## Security\nSanitize **bold** <script>alert(1)</script> safely.',
+          item: {
+            key: 'https://zhenjia.dev/en/posts/security-only',
+            metadata: { title: '<b>Security Notes</b>' },
+          },
+        },
       ],
     },
   }
 
   const zhResults = normalizeAiSearchResults(payload, {
+    query: 'coding agent',
     currentLang: 'zh',
     defaultLocale: 'zh',
     moreLocales: ['en', 'ja'],
     maxResults: 8,
   })
 
-  assert.equal(zhResults.length, 3)
-  assert.equal(zhResults[0].locale, 'zh', 'current locale zh must be prioritized first')
-  assert.equal(zhResults[0].score, 0.89, 'deduplication must keep the highest-scored chunk')
+  assert.equal(zhResults.length, 2, '3-language agent-cost must collapse to 1 card plus 1 distinct EN-only card')
+  assert.equal(zhResults[0].locale, 'zh', 'Latin query on zh page picks zh variant for collapsed article')
+  assert.equal(zhResults[0].score, 0.97, 'collapsed article keeps group max score across translations')
+  assert.equal(zhResults[0].langBadge, null, 'same-locale card must not show badge')
   assert.ok(!zhResults[0].excerpt.includes('title: raw'), 'frontmatter must be stripped')
   assert.ok(!zhResults[0].excerpt.includes('[^1]'), 'footnote marker must be stripped')
-  assert.ok(zhResults[0].excerpt.includes('缓存'), 'inline code text must be preserved cleanly')
+  assert.ok(zhResults[0].excerpt.includes('缓存'), 'highest-scoring zh chunk excerpt must be kept')
 
   assert.equal(zhResults[1].locale, 'en')
-  assert.equal(zhResults[1].title, 'Agent Cost', 'HTML tags in title must be stripped')
+  assert.equal(zhResults[1].langBadge, 'EN')
+  assert.equal(zhResults[1].title, 'Security Notes', 'HTML tags in title must be stripped')
   assert.ok(!zhResults[1].excerpt.includes('<script>'), 'script tags must be stripped')
   assert.ok(!zhResults[1].excerpt.includes('alert(1)'), 'script content must be stripped')
   assert.ok(!zhResults[1].excerpt.includes('**'), 'markdown bold syntax must be stripped')
 
-  // Switching currentLang to `en` puts English first
+  // Switching currentLang to `en` selects the English variant of agent-cost with no badge
   const enResults = normalizeAiSearchResults(payload, {
+    query: 'coding agent',
     currentLang: 'en',
     defaultLocale: 'zh',
     moreLocales: ['en', 'ja'],
   })
+  assert.equal(enResults.length, 2)
   assert.equal(enResults[0].locale, 'en')
+  assert.equal(enResults[0].title, 'Agent Cost')
+  assert.equal(enResults[0].langBadge, null)
 
   // Bare `{ chunks: [...] }` payload is also supported defensively
   const bare = normalizeAiSearchResults(

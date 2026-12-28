@@ -161,7 +161,7 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     }
   })
 
-  test('(a) AI Search hit with 600ms debounce, noise/XSS hardening, locale priority, and memory cache hit', async ({ page }) => {
+  test('(a) AI Search hit with 600ms debounce, noise/XSS hardening, same-slug collapse, pure relevance, and memory cache hit', async ({ page }) => {
     const requests: string[] = []
     activeApiHandler = (req, res, body) => {
       if (req.url !== '/search') {
@@ -192,7 +192,7 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
             {
               id: 'en-1',
               score: 0.96,
-              text: 'English chunk with <img src=x onerror=window.__xss=1> and **bold**.',
+              text: 'English chunk for harness.',
               item: { key: 'https://zhenjia.dev/en/posts/harness', metadata: { title: 'Agent Harness EN' } },
             },
             {
@@ -200,6 +200,18 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
               score: 0.88,
               text: '中文段落内容，介绍多模型路由与确定性测试护栏。',
               item: { key: 'https://zhenjia.dev/posts/harness', metadata: { title: 'Agent 外壳实践' } },
+            },
+            {
+              id: 'ja-1',
+              score: 0.84,
+              text: '日本語版ハーネス実践ガイド。',
+              item: { key: 'https://zhenjia.dev/ja/posts/harness', metadata: { title: 'Agent ハーネス実践' } },
+            },
+            {
+              id: 'en-only',
+              score: 0.91,
+              text: 'English-only chunk with <img src=x onerror=window.__xss=1> and **bold**.',
+              item: { key: 'https://zhenjia.dev/en/posts/english-only-note', metadata: { title: 'English Only Note' } },
             },
           ],
         },
@@ -219,15 +231,18 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await page.waitForTimeout(250)
     expect(requests.length).toBe(0)
 
-    // After 600ms debounce, request fires once and renders hardened results
+    // After 600ms debounce, request fires once and renders collapsed + hardened results
     const resultsArea = modal.locator('.ai-search-results-area')
     await expect(resultsArea).toHaveAttribute('data-search-source', 'ai-search', { timeout: 3000 })
     expect(requests).toEqual(['Agent Harness'])
 
+    const rows = modal.locator('.ai-search-result')
     const links = modal.locator('.ai-search-result-link')
     await expect(links).toHaveCount(2)
     await expect(links.nth(0)).toHaveText('Agent 外壳实践')
-    await expect(links.nth(1)).toHaveText('Agent Harness EN')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveCount(0)
+    await expect(links.nth(1)).toHaveText('English Only Note')
+    await expect(rows.nth(1).locator('.ai-search-result-locale')).toHaveText('EN')
 
     // Verify XSS payload did not execute and was stripped to safe text
     const xssTriggered = await page.evaluate(() => Boolean((window as unknown as { __xss?: boolean }).__xss))
@@ -1151,5 +1166,170 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(page.locator('#ask-ai-view-empty')).toBeVisible()
     await expect(page.locator('#ask-ai-view-answer')).toBeHidden()
     await expect(page.locator('#ask-ai-input')).toBeEnabled()
+  })
+
+  test('(j) Multilingual search modal cards collapse 3 translations to 1, show cross-language badges only when lang !== currentLang, and never overflow at 320/375/1440px in light & dark mode', async ({ page }) => {
+    activeApiHandler = (req, res, body) => {
+      if (req.url !== '/search') {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+      const parsed = JSON.parse(body) as { messages?: Array<{ content?: string }> }
+      const q = parsed.messages?.[0]?.content ?? ''
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+
+      if (q === 'coding agent cost') {
+        res.end(JSON.stringify({
+          success: true,
+          result: {
+            chunks: [
+              {
+                id: 'en-only-top',
+                score: 0.95,
+                text: 'Monolingual English article about KV cache economics and long-context pricing.',
+                item: { key: 'https://zhenjia.dev/en/posts/kv-cache-economics', metadata: { title: 'KV Cache Economics Deep Dive' } },
+              },
+              {
+                id: 'en-trans',
+                score: 0.88,
+                text: 'English translation of coding agent cost control.',
+                item: { key: 'https://zhenjia.dev/en/posts/coding-agent-cost', metadata: { title: 'Coding Agent Cost Control' } },
+              },
+              {
+                id: 'zh-trans',
+                score: 0.82,
+                text: '中文版 Coding Agent 成本控制实践与缓存策略。',
+                item: { key: 'https://zhenjia.dev/posts/coding-agent-cost', metadata: { title: 'Coding Agent 成本控制实践' } },
+              },
+              {
+                id: 'ja-trans',
+                score: 0.79,
+                text: '日本語版コーディングエージェントコスト最適化。',
+                item: { key: 'https://zhenjia.dev/ja/posts/coding-agent-cost', metadata: { title: 'コーディングエージェント最適化' } },
+              },
+            ],
+          },
+        }))
+        return
+      }
+
+      if (q === 'プロンプト') {
+        res.end(JSON.stringify({
+          success: true,
+          result: {
+            chunks: [
+              {
+                id: 'zh-p',
+                score: 0.92,
+                text: '中文提示词缓存实践。',
+                item: { key: 'https://zhenjia.dev/posts/prompt-cache', metadata: { title: '提示词缓存实践' } },
+              },
+              {
+                id: 'ja-p',
+                score: 0.89,
+                text: 'プロンプトキャッシュの実践ガイド。',
+                item: { key: 'https://zhenjia.dev/ja/posts/prompt-cache', metadata: { title: 'プロンプトキャッシュ実践' } },
+              },
+            ],
+          },
+        }))
+        return
+      }
+
+      // Chinese query on /en page
+      res.end(JSON.stringify({
+        success: true,
+        result: {
+          chunks: [
+            {
+              id: 'en-c',
+              score: 0.90,
+              text: 'English prompt cache guide.',
+              item: { key: 'https://zhenjia.dev/en/posts/prompt-cache', metadata: { title: 'Prompt Cache Guide' } },
+            },
+            {
+              id: 'zh-c',
+              score: 0.86,
+              text: '中文提示词缓存详解。',
+              item: { key: 'https://zhenjia.dev/posts/prompt-cache', metadata: { title: '提示词缓存详解' } },
+            },
+          ],
+        },
+      }))
+    }
+
+    // 1. On / (zh): 3 translations collapse to 1 card (NO badge), and higher-relevance monolingual EN ranks first with EN badge
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+    await page.locator('#search-button').click()
+
+    const modal = page.locator('#search-modal')
+    const input = modal.locator('.ai-search-input')
+    const rows = modal.locator('.ai-search-result')
+
+    await input.fill('coding agent cost')
+    await input.press('Enter')
+    await expect(rows).toHaveCount(2, { timeout: 3000 })
+
+    // Card 0: high-relevance monolingual EN (0.95) outranks collapsed ZH (0.88) -> EN badge shown
+    await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('KV Cache Economics Deep Dive')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('EN')
+
+    // Card 1: 3-language collapsed article picks ZH on zh page -> NO badge
+    await expect(rows.nth(1).locator('.ai-search-result-link')).toHaveText('Coding Agent 成本控制实践')
+    await expect(rows.nth(1).locator('.ai-search-result-locale')).toHaveCount(0)
+
+    // 2. Japanese kana query on / (zh) -> picks JA variant with JA badge
+    await input.fill('プロンプト')
+    await input.press('Enter')
+    await expect(rows).toHaveCount(1, { timeout: 3000 })
+    await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('プロンプトキャッシュ実践')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('JA')
+
+    // 3. Zero horizontal overflow at 320px, 375px, 1440px in light & dark mode with rendered cards + badge
+    for (const theme of ['light', 'dark'] as const) {
+      for (const vp of [
+        { width: 320, height: 568 },
+        { width: 375, height: 812 },
+        { width: 1440, height: 900 },
+      ]) {
+        await page.setViewportSize(vp)
+        await page.evaluate((mode) => {
+          document.documentElement.classList.toggle('dark', mode === 'dark')
+        }, theme)
+
+        await input.fill('coding agent cost')
+        await input.press('Enter')
+        await expect(rows).toHaveCount(2, { timeout: 3000 })
+
+        const overflow = await page.evaluate(() => {
+          const dialog = document.getElementById('search-modal')!
+          const list = dialog.querySelector('.ai-search-results')!
+          return {
+            docScrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            dialogScrollWidth: dialog.scrollWidth,
+            dialogClientWidth: dialog.clientWidth,
+            listScrollWidth: list.scrollWidth,
+            listClientWidth: list.clientWidth,
+          }
+        })
+
+        expect(overflow.docScrollWidth, `doc overflow at ${vp.width}px ${theme}`).toBeLessThanOrEqual(overflow.innerWidth)
+        expect(overflow.dialogScrollWidth, `dialog overflow at ${vp.width}px ${theme}`).toBeLessThanOrEqual(overflow.dialogClientWidth + 1)
+        expect(overflow.listScrollWidth, `results list overflow at ${vp.width}px ${theme}`).toBeLessThanOrEqual(overflow.listClientWidth + 1)
+      }
+    }
+
+    // 4. Chinese query on /en -> picks ZH variant with 中 badge
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${baseUrl}/en`, { waitUntil: 'networkidle' })
+    await page.locator('#search-button').click()
+    await modal.locator('.ai-search-input').fill('提示词缓存')
+    await modal.locator('.ai-search-input').press('Enter')
+    await expect(rows).toHaveCount(1, { timeout: 3000 })
+    await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('提示词缓存详解')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('中')
   })
 })
