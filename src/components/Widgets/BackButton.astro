@@ -11,11 +11,12 @@ const currentUI = getUI(currentLang)
   id="back-button"
   data-pagefind-ignore
   class="hidden"
-  lg="absolute left--10 top-3.8 block aspect-square w-4.5 c-secondary/60 transition-colors ease-out hover:c-primary active:scale-90!"
+  lg="absolute left--9 top-3 min-h-6 min-w-6 inline-flex items-center justify-center c-secondary/60 transition-colors ease-out hover:c-primary active:scale-90!"
   type="button"
   aria-label={currentUI.ariaGoBack}
 >
   <GoBackIcon
+    class="h-4.5 w-4.5"
     aria-hidden="true"
     fill="currentColor"
   />
