@@ -149,3 +149,6 @@ jobs:
 
       - name: Test Pagefind template scoping attributes
         run: pnpm test:pagefind-scoping
+
+      - name: Test compact tag detail header without embedded tag cloud
+        run: pnpm test:tag-page-header
