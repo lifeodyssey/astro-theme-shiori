@@ -217,6 +217,7 @@ export function mountAiSearchUI(
   let debounceTimerId: number | null = null
   let cancelActiveRequest: (() => void) | null = null
   let requestSeq = 0
+  let isSearching = false
   let disposed = false
 
   const announce = (text: string) => {
@@ -244,6 +245,7 @@ export function mountAiSearchUI(
   }
 
   const clearResults = () => {
+    isSearching = false
     resultsArea.hidden = true
     resultsArea.removeAttribute('data-search-source')
     messageEl.hidden = true
@@ -263,6 +265,7 @@ export function mountAiSearchUI(
   }
 
   const renderResults = (items: AiSearchResult[], source: 'ai-search' | 'pagefind') => {
+    isSearching = false
     resultsArea.hidden = false
     resultsArea.dataset.searchSource = source
     resultsList.textContent = ''
@@ -347,6 +350,7 @@ export function mountAiSearchUI(
     catch (error) {
       console.error('[SearchModal] Silent Pagefind fallback failed:', error)
       if (!disposed && seq === requestSeq) {
+        isSearching = false
         resultsArea.removeAttribute('data-search-source')
         renderMessage(options.errorLabel)
       }
@@ -370,6 +374,7 @@ export function mountAiSearchUI(
       return
     }
 
+    isSearching = true
     renderMessage(options.loadingLabel, false)
     resultsArea.removeAttribute('data-search-source')
 
@@ -431,6 +436,7 @@ export function mountAiSearchUI(
         await runPagefindFallback(trimmed, seq)
       }
       else {
+        isSearching = false
         renderMessage(options.errorLabel)
       }
       return
@@ -511,11 +517,17 @@ export function mountAiSearchUI(
     }
   }, { signal })
 
-  const modal = container.closest('dialog')
-  modal?.addEventListener('close', () => {
+  const abortAndResetPending = () => {
+    const wasSearching = isSearching
     requestSeq++
     clearPendingWork()
-  }, { signal })
+    if (wasSearching) {
+      clearResults()
+    }
+  }
+
+  const modal = container.closest('dialog')
+  modal?.addEventListener('close', abortAndResetPending, { signal })
 
   const cleanup = () => {
     if (disposed) {
@@ -523,6 +535,7 @@ export function mountAiSearchUI(
     }
     disposed = true
     requestSeq++
+    isSearching = false
     clearPendingWork()
     listenerController.abort()
     statusRegion.remove()
@@ -532,10 +545,7 @@ export function mountAiSearchUI(
 
   const controller: AiSearchController = {
     focusInput: () => input.focus(),
-    abortPending: () => {
-      requestSeq++
-      clearPendingWork()
-    },
+    abortPending: abortAndResetPending,
     cleanup,
   }
 

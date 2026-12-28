@@ -1120,6 +1120,17 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
 
     // After debounce completes for "updated", fresh AI result renders cleanly
     await expect(resultsArea).toContainText('Updated Query Hit', { timeout: 3000 })
+
+    // 1b. SearchModal: start pending search, close dialog mid-flight, reopen -> must NOT stay stuck loading
+    await searchInput.fill('About')
+    await searchInput.press('Enter')
+    await expect(resultsArea).toBeVisible()
+    await page.locator('#close-search-modal').click()
+    await expect(modal).not.toHaveAttribute('open', '')
+
+    await page.locator('#search-button').click()
+    await expect(modal).toHaveAttribute('open', '')
+    await expect(resultsArea).toBeHidden()
     await page.locator('#close-search-modal').click()
     await expect(modal).not.toHaveAttribute('open', '')
 
