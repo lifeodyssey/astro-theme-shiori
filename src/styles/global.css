@@ -1,5 +1,6 @@
 html {
   --at-apply: 'bg-background c-secondary antialiased';
+  --input-border: oklch(var(--un-preset-theme-colors-muted));
   scrollbar-width: thin;
   scrollbar-color: oklch(var(--un-preset-theme-colors-secondary) / 0.25) transparent;
   scrollbar-gutter: stable;

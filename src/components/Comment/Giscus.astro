@@ -54,6 +54,7 @@ const giscusConfig = {
 
 <!-- Giscus Script >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> -->
 <script>
+let giscusObserver: IntersectionObserver | null = null
 let giscusContainer: HTMLElement | null = null
 
 function getThemeUrl() {
@@ -126,14 +127,43 @@ function setupGiscus() {
   }
 }
 
+// Lazy load Giscus when the container approaches the viewport
+function lazySetupGiscus() {
+  giscusObserver?.disconnect()
+  giscusObserver = null
+
+  giscusContainer = document.getElementById('giscus')
+  if (!giscusContainer || !giscusContainer.dataset.config) {
+    return
+  }
+
+  if (typeof IntersectionObserver === 'undefined') {
+    setupGiscus()
+    return
+  }
+
+  giscusObserver = new IntersectionObserver((entries) => {
+    if (entries.some(entry => entry.isIntersecting)) {
+      setupGiscus()
+      giscusObserver?.disconnect()
+      giscusObserver = null
+    }
+  }, { rootMargin: '500px' })
+
+  giscusObserver.observe(giscusContainer)
+}
+
 function cleanupGiscus() {
+  giscusObserver?.disconnect()
+  giscusObserver = null
+
   if (giscusContainer) {
     giscusContainer.innerHTML = ''
     giscusContainer = null
   }
 }
 
-document.addEventListener('astro:page-load', setupGiscus)
+document.addEventListener('astro:page-load', lazySetupGiscus)
 document.addEventListener('astro:before-swap', cleanupGiscus)
 document.addEventListener('theme-changed', updateGiscusTheme)
 </script>

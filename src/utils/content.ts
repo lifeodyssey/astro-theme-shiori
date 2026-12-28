@@ -510,9 +510,24 @@ export async function checkPostSlugDuplication(posts: CollectionEntry<'posts'>[]
 async function _getPosts(lang?: Language) {
   const currentLang = lang && allLocales.includes(lang) ? lang : defaultLocale
   const groups = await getPostGroups()
-  const selected = groups
-    .map(group => group.byLang[currentLang])
-    .filter(Boolean) as CollectionEntry<'posts'>[]
+  const selected: CollectionEntry<'posts'>[] = []
+  for (const group of groups) {
+    const post = group.byLang[currentLang]
+    if (!post) {
+      continue
+    }
+    selected.push(
+      post.data.slug === group.slug
+        ? post
+        : {
+            ...post,
+            data: {
+              ...post.data,
+              slug: group.slug,
+            },
+          },
+    )
+  }
 
   const enhancedPosts = selected.map(addMetaToPost)
 
@@ -704,36 +719,14 @@ export async function getTagSupportedLangs(tag: string): Promise<Language[]> {
   return index.get(tag) ?? []
 }
 
-async function _getSciencePosts(): Promise<Post[]> {
-  const allPosts = import.meta.env.DEV
-    ? await getCollection(
-        'posts',
-        ({ data }: CollectionEntry<'posts'>) => import.meta.env.DEV || !data.draft,
-      )
-    : await getPublishedPosts()
-
-  const sciencePosts = allPosts.filter(post => getPostCategory(post) === 'science')
-  const enhancedPosts = sciencePosts.map(addMetaToPost)
-  return enhancedPosts.sort((a, b) => b.data.published.valueOf() - a.data.published.valueOf())
-}
-
-const getSciencePosts = memoize(_getSciencePosts)
-
 /**
  * Get posts filtered by category (tech, life, or science)
  *
  * @param category The category to filter by ('tech', 'life', or 'science')
  * @param lang The language code to filter by, defaults to site's default language
- *             Note: Science category ignores language filtering and shows all posts
- * @returns Posts filtered by category (and language for non-science), sorted by date
+ * @returns Posts filtered by category and language, sorted by date
  */
 async function _getPostsByCategory(category: PostCategory, lang?: Language) {
-  // Science category shows all posts regardless of language
-  if (category === 'science') {
-    return getSciencePosts()
-  }
-
-  // Tech and Life categories filter by language
   const posts = await getPosts(lang)
   return posts.filter(post => getPostCategory(post) === category)
 }
@@ -770,10 +763,7 @@ interface CategorySupportedLangsIndex {
 }
 
 async function _getCategorySupportedLangsIndex(): Promise<CategorySupportedLangsIndex> {
-  const [groups, publishedPosts] = await Promise.all([
-    getPostGroups(),
-    getPublishedPosts(),
-  ])
+  const groups = await getPostGroups()
   const systemLangSets = new Map<PostCategory, Set<Language>>()
   const userLangSets = new Map<string, Set<Language>>()
 
@@ -802,11 +792,6 @@ async function _getCategorySupportedLangsIndex(): Promise<CategorySupportedLangs
         userLangs.add(locale)
       }
     }
-  }
-
-  // Science category displays all published science posts across every locale
-  if (publishedPosts.some(post => getPostCategory(post) === 'science')) {
-    systemLangSets.set('science', new Set(allLocales))
   }
 
   const system = new Map<PostCategory, Language[]>()
