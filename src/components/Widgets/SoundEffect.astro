@@ -43,7 +43,7 @@ const typingSelector = typingTargets.join(',')
 const AUTOMATED_UA_RE = /headlesschrome|cloudflare-ai-search-external|phantomjs|lighthouse|playwright|puppeteer|\b(?:bot|crawler|spider)\b/i
 
 function isMobileDevice(): boolean {
-  return window.matchMedia('(max-width: 1023px)').matches
+  return window.matchMedia('(max-width: 63.9375em)').matches
 }
 
 function isAudioMuted(): boolean {

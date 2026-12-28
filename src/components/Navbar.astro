@@ -81,15 +81,15 @@ const navItems = [
 <nav
   aria-label={currentUI.ariaSiteNavigation}
   class:list={[
-    // Mobile: compact single-row horizontal scrollable bar, always accessible
-    // across all page types (home, posts, timeline, categories, tags, etc.).
-    'max-lg:(col-span-2 row-start-2) mb-5 border-b border-secondary/12 pb-2.5 overflow-x-auto scrollbar-hidden',
+    // Mobile / reflow: compact horizontal bar that wraps cleanly when text is
+    // enlarged, staying accessible across all page types.
+    'col-span-2 row-start-2 mb-5 border-b border-secondary/12 pb-2.5 overflow-x-auto scrollbar-hidden',
     'text-3.6 font-semibold leading-normal font-navbar cjk:tracking-wide',
     // Desktop: vertical stack in the fixed right-rail wrapper.
-    'lg:(mb-10.5 border-b-0 pb-0 overflow-visible text-4 leading-2.45em)',
+    'shell-lg:(mb-10.5 border-b-0 pb-0 overflow-visible text-4 leading-2.45em)',
   ]}
 >
-  <ul class="flex items-center gap-4 whitespace-nowrap lg:(block whitespace-normal) max-[359px]:flex-wrap max-[359px]:gap-2">
+  <ul class="flex flex-wrap items-center gap-x-4 gap-y-2 shell-lg:(block whitespace-normal) max-[359px]:gap-2">
     {navItems.map((item) => {
       const resolvedHref = getLocalizedPath(item.href)
       const isCurrentPage = normalizeRoutePath(resolvedHref) === currentPath

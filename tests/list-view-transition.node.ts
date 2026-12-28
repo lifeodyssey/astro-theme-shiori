@@ -60,7 +60,7 @@ test('list components do not attach static transition:name directives inside lis
     }
     if (component.requiresHiddenMedia) {
       assert.ok(
-        source.includes('data-vt-hidden-media="(min-width: 1024px)"'),
+        source.includes('data-vt-hidden-media="(min-width: 64em)"'),
         `${component.path} must mark hidden desktop responsive date container with data-vt-hidden-media`,
       )
     }
@@ -145,7 +145,7 @@ test('applyItemTransitionNames skips hidden targets, deduplicates names, and cle
   const dupTitleEl = createMockElement({ vtName: 'post-demo-zh' })
   const mobileDateEl = createMockElement({
     vtName: 'time-demo-zh',
-    vtHiddenMedia: '(min-width: 1024px)',
+    vtHiddenMedia: '(min-width: 64em)',
   })
 
   const elements = [titleEl, dupTitleEl, mobileDateEl]
@@ -156,8 +156,8 @@ test('applyItemTransitionNames skips hidden targets, deduplicates names, and cle
     querySelectorAll: () => elements.filter(el => 'vtActive' in el.dataset && el.dataset.vtActive !== undefined),
   } as unknown as ParentNode
 
-  // Desktop viewport: mobileDateEl is hidden by (min-width: 1024px)
-  const desktopMatcher = (query: string) => ({ matches: query === '(min-width: 1024px)' })
+  // Desktop viewport: mobileDateEl is hidden by (min-width: 64em)
+  const desktopMatcher = (query: string) => ({ matches: query === '(min-width: 64em)' })
   assert.equal(isTransitionTargetVisible(mobileDateEl, desktopMatcher), false)
   const desktopAssigned = applyItemTransitionNames(mockItem, mockDoc, desktopMatcher)
   assert.deepEqual(desktopAssigned, ['post-demo-zh'])
