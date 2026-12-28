@@ -1,3 +1,5 @@
+import { normalizeAiSearchEndpoint } from './ai-search'
+
 export interface LlmsPostLike {
   data: {
     published?: Date | string
@@ -102,6 +104,20 @@ export function publicSiteUrl(
   const baseOrigin = origin.endsWith('/') ? origin : `${origin}/`
 
   return new URL(path.replace(/^\//, ''), baseOrigin).href
+}
+
+export function formatLlmsMcpResourceLine(
+  endpoint: string | undefined,
+  enabled: boolean,
+): string | null {
+  if (!enabled) {
+    return null
+  }
+  const normalized = normalizeAiSearchEndpoint(endpoint)
+  if (!normalized) {
+    return null
+  }
+  return `- [MCP Server](${normalized}/mcp): Model Context Protocol endpoint for AI search across this site`
 }
 
 interface MarkdownSegment {

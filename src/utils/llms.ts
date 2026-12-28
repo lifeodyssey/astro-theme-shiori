@@ -5,6 +5,7 @@ import { defaultLocale, themeConfig } from '@/config'
 import { getPostPath } from '@/i18n/path'
 import { getPosts, getPostSlug } from '@/utils/content'
 import {
+  formatLlmsMcpResourceLine,
   getLanguageLabel,
   publicSiteUrl,
   sanitizeLlmsMarkdown,
@@ -12,6 +13,7 @@ import {
 } from '@/utils/llms-helpers'
 
 export {
+  formatLlmsMcpResourceLine,
   getLanguageLabel,
   publicSiteUrl,
   sanitizeLlmsMarkdown,

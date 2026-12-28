@@ -92,6 +92,7 @@ const defaults = {
     twitterID: '',
     verification: { google: '', bing: '', yandex: '', baidu: '' },
     googleAnalyticsID: '',
+    filterGaCrawler: false,
     umamiAnalyticsID: '',
     cloudflareAnalyticsToken: 'b73119196a9f488289a1214cc86f0df8',
     follow: { feedID: '', userID: '' },
@@ -99,6 +100,22 @@ const defaults = {
       featured: [],
       recentCount: 10,
     },
+  },
+  search: {
+    provider: 'pagefind' as const,
+    aiSearch: {
+      endpoint: '',
+      maxResults: 8,
+      timeoutMs: 5000,
+      fallbackToPagefind: true,
+      fallbackOnEmpty: true,
+      mcpInLlmsTxt: false,
+    },
+  },
+  askAi: {
+    enabled: false,
+    endpoint: '',
+    timeoutMs: 15000,
   },
   footer: {
     links: [

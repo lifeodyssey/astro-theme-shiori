@@ -34,6 +34,26 @@ const LocalizedString = z.union([
   z.partialRecord(LanguageCode, z.string()),
 ])
 
+const OptionalHttpUrl = z
+  .string()
+  .trim()
+  .refine(
+    (value) => {
+      if (!value) {
+        return true
+      }
+      try {
+        const parsed = new URL(value)
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+      }
+      catch {
+        return false
+      }
+    },
+    { message: 'Expected an http:// or https:// URL' },
+  )
+  .transform(value => value.replace(/\/+$/, ''))
+
 export const ThemeConfigSchema = z.object({
   site: z.object({
     title: z.string(),
@@ -119,6 +139,7 @@ export const ThemeConfigSchema = z.object({
         })
         .prefault({}),
       googleAnalyticsID: z.string().optional().default(''),
+      filterGaCrawler: z.boolean().optional().default(false),
       umamiAnalyticsID: z.string().optional().default(''),
       cloudflareAnalyticsToken: z.string().optional().default(''),
       follow: z
@@ -167,6 +188,28 @@ export const ThemeConfigSchema = z.object({
       .default([]),
     startYear: z.number().int(),
   }),
+  search: z
+    .object({
+      provider: z.enum(['pagefind', 'ai-search']).optional().default('pagefind'),
+      aiSearch: z
+        .object({
+          endpoint: OptionalHttpUrl.optional().default(''),
+          maxResults: z.number().int().min(1).max(50).optional().default(8),
+          timeoutMs: z.number().int().min(500).max(60000).optional().default(5000),
+          fallbackToPagefind: z.boolean().optional().default(true),
+          fallbackOnEmpty: z.boolean().optional().default(true),
+          mcpInLlmsTxt: z.boolean().optional().default(false),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
+  askAi: z
+    .object({
+      enabled: z.boolean().optional().default(false),
+      endpoint: OptionalHttpUrl.optional().default(''),
+      timeoutMs: z.number().int().min(1000).max(120000).optional().default(15000),
+    })
+    .prefault({}),
   preload: z
     .object({
       imageHostURL: z.string().optional().default(''),

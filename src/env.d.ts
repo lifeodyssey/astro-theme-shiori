@@ -18,8 +18,8 @@ interface PagefindUIConstructor {
 }
 
 interface PagefindUIInstance {
-  triggerSearch(term: string): void
-  destroy(): void
+  triggerSearch: (term: string) => void
+  destroy: () => void
 }
 
 declare const PagefindUI: PagefindUIConstructor
@@ -32,4 +32,10 @@ declare module 'virtual:retypeset/comment-providers' {
   import type { AstroComponentFactory } from 'astro/runtime/server/index.js'
 
   export const commentProviders: readonly AstroComponentFactory[]
+}
+
+declare module 'virtual:retypeset/ask-ai' {
+  import type { AstroComponentFactory } from 'astro/runtime/server/index.js'
+
+  export const askAiWidgets: readonly AstroComponentFactory[]
 }

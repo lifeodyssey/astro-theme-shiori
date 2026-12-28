@@ -9,6 +9,7 @@ import extensionCSS from '@/styles/extension.css?url'
 import cjkFontCSS from '@/styles/font-cjk.css?url'
 import lqipCSS from '@/styles/lqip.css?url'
 import markdownCSS from '@/styles/markdown.css?url'
+import { GA_CRAWLER_UA_PATTERN_SOURCE } from '@/utils/ai-search'
 import { withBase } from '@/utils/base'
 import { getPageInfo, is404Page, shouldNoindex } from '@/utils/page'
 import {
@@ -69,7 +70,15 @@ const ogLocale = toOgLocale(currentLang)
 const { title, subtitle, description, i18nTitle, author, favicon } = themeConfig.site
 const { mode: defaultMode, light: { background: lightMode }, dark: { background: darkMode } } = themeConfig.color
 const { fontStyle, katex: katexEnabled, reduceMotion } = themeConfig.global
-const { verification = {}, twitterID = '', googleAnalyticsID = '', umamiAnalyticsID = '', cloudflareAnalyticsToken = '' } = themeConfig.seo ?? {}
+const {
+  verification = {},
+  twitterID = '',
+  googleAnalyticsID = '',
+  filterGaCrawler = false,
+  umamiAnalyticsID = '',
+  cloudflareAnalyticsToken = '',
+} = themeConfig.seo ?? {}
+const gaCrawlerUaPattern = GA_CRAWLER_UA_PATTERN_SOURCE
 const { google = '', bing = '', yandex = '', baidu = '' } = verification
 const { customGoogleAnalyticsJS = '', customUmamiAnalyticsJS = '' } = themeConfig.preload ?? {}
 
@@ -536,36 +545,47 @@ const jsonLd = serializeJsonLd({
       define:vars={{
         googleAnalyticsID,
         customGoogleAnalyticsJS,
+        filterGaCrawler,
+        gaCrawlerUaPattern,
       }}
     >
-      window.dataLayer = window.dataLayer || []
-      window.gtag = window.gtag || function () {
-        // eslint-disable-next-line prefer-rest-params
-        window.dataLayer.push(arguments)
-      }
+      const userAgent = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
+        ? navigator.userAgent
+        : ''
+      const isFilteredGaCrawler = filterGaCrawler
+        && userAgent !== ''
+        && new RegExp(gaCrawlerUaPattern, 'i').test(userAgent)
 
-      if (!window.__retypesetGaInitialized) {
-        window.__retypesetGaInitialized = true
-        window.gtag('js', new Date())
+      if (!isFilteredGaCrawler) {
+        window.dataLayer = window.dataLayer || []
+        window.gtag = window.gtag || function () {
+          // eslint-disable-next-line prefer-rest-params
+          window.dataLayer.push(arguments)
+        }
 
-        const gaConfig = customGoogleAnalyticsJS
-          ? {
-              send_page_view: false,
-              transport_url: new URL(customGoogleAnalyticsJS).origin,
-            }
-          : {
-              send_page_view: false,
-            }
+        if (!window.__retypesetGaInitialized) {
+          window.__retypesetGaInitialized = true
+          window.gtag('js', new Date())
 
-        window.gtag('config', googleAnalyticsID, gaConfig)
+          const gaConfig = customGoogleAnalyticsJS
+            ? {
+                send_page_view: false,
+                transport_url: new URL(customGoogleAnalyticsJS).origin,
+              }
+            : {
+                send_page_view: false,
+              }
 
-        document.addEventListener('astro:page-load', () => {
-          window.gtag('event', 'page_view', {
-            page_location: window.location.href,
-            page_path: window.location.pathname + window.location.search,
-            page_title: document.title,
+          window.gtag('config', googleAnalyticsID, gaConfig)
+
+          document.addEventListener('astro:page-load', () => {
+            window.gtag('event', 'page_view', {
+              page_location: window.location.href,
+              page_path: window.location.pathname + window.location.search,
+              page_title: document.title,
+            })
           })
-        })
+        }
       }
     </script>
   </>

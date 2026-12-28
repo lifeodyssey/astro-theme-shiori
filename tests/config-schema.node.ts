@@ -28,6 +28,8 @@ test('omitted and empty optional groups populate every nested default', () => {
   const input = fixture()
   delete input.comment
   delete input.seo
+  delete input.search
+  delete input.askAi
   delete input.preload
   delete input.collections
   delete input.poems
@@ -53,6 +55,7 @@ test('omitted and empty optional groups populate every nested default', () => {
     twitterID: '',
     verification: { google: '', bing: '', yandex: '', baidu: '' },
     googleAnalyticsID: '',
+    filterGaCrawler: false,
     umamiAnalyticsID: '',
     cloudflareAnalyticsToken: '',
     follow: { feedID: '', userID: '' },
@@ -71,6 +74,22 @@ test('omitted and empty optional groups populate every nested default', () => {
     },
     llms: { featured: [], recentCount: 10 },
   })
+  assert.deepEqual(config.search, {
+    provider: 'pagefind',
+    aiSearch: {
+      endpoint: '',
+      maxResults: 8,
+      timeoutMs: 5000,
+      fallbackToPagefind: true,
+      fallbackOnEmpty: true,
+      mcpInLlmsTxt: false,
+    },
+  })
+  assert.deepEqual(config.askAi, {
+    enabled: false,
+    endpoint: '',
+    timeoutMs: 15000,
+  })
   assert.deepEqual(config.preload, {
     imageHostURL: '',
     customGoogleAnalyticsJS: '',
@@ -78,8 +97,8 @@ test('omitted and empty optional groups populate every nested default', () => {
   })
   assert.deepEqual(config.collections, {})
   assert.deepEqual(config.poems, {})
-  assert.deepEqual(ThemeConfigSchema.parse({ ...input, comment: {}, seo: {}, preload: {} }), config)
-  assert.deepEqual(ThemeConfigSchema.parse({ ...input, comment: undefined, seo: undefined, preload: undefined }), config)
+  assert.deepEqual(ThemeConfigSchema.parse({ ...input, comment: {}, seo: {}, search: {}, askAi: {}, preload: {} }), config)
+  assert.deepEqual(ThemeConfigSchema.parse({ ...input, comment: undefined, seo: undefined, search: undefined, askAi: undefined, preload: undefined }), config)
 })
 
 test('localized values retain partial-map types and leave absent languages absent', () => {

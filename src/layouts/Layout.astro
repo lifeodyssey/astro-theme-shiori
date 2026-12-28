@@ -1,5 +1,6 @@
 ---
 import type { Language } from '@/i18n/config'
+import { askAiWidgets } from 'virtual:retypeset/ask-ai'
 import Button from '@/components/Button.astro'
 import Footer from '@/components/Footer.astro'
 import Header from '@/components/Header.astro'
@@ -123,6 +124,7 @@ const skipToContentLabel = currentUI.ariaSkipToContent
     {hasMediaEmbed && <MediaEmbed />}
     {hasImageZoom && <ImageZoom />}
     <SearchModal />
+    {askAiWidgets.map(Widget => <Widget />)}
     <script>
       import { initListViewTransitions } from '@/utils/list-view-transition'
 
