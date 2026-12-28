@@ -188,6 +188,7 @@ test('rehypeCodeCopyButton emits localized aria-label inside .code-block-header 
     const header = wrapper.children[0]
     assert.equal(header.tagName, 'div')
     assert.deepEqual(header.properties.className, ['code-block-header'])
+    assert.equal(header.properties['data-pagefind-ignore'], '')
     assert.equal(header.children[0].tagName, 'span')
     assert.deepEqual(header.children[0].properties.className, ['code-block-lang'])
     assert.equal(header.children[0].children[0].value, 'ts')

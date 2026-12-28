@@ -96,7 +96,10 @@ export function rehypeCodeCopyButton(options = {}) {
           {
             type: 'element',
             tagName: 'div',
-            properties: { className: ['code-block-header'] },
+            properties: {
+              'className': ['code-block-header'],
+              'data-pagefind-ignore': '',
+            },
             children: headerChildren,
           },
           node,

@@ -126,6 +126,10 @@ Unique post prose for Pagefind verification.
 ## Section Two
 
 More post prose content.
+
+\`\`\`ts
+export const answer = 42
+\`\`\`
 `,
   )
 
@@ -203,6 +207,10 @@ Unique dynamic collection prose.
     'post #floating-reading-controls must have data-pagefind-ignore',
   )
   assert.ok(postHtml.querySelector('#post-copyright[data-pagefind-ignore]'), 'post #post-copyright must have data-pagefind-ignore')
+  assert.ok(
+    postHtml.querySelector('#post-content .code-block-header[data-pagefind-ignore] .code-block-lang'),
+    'post .code-block-header with language badge must have data-pagefind-ignore',
+  )
   assert.ok(postHtml.querySelector('#post-content ul[data-pagefind-ignore]'), 'post TagList must have data-pagefind-ignore')
   assert.ok(postHtml.querySelector('#giscus[data-pagefind-ignore]'), 'post Comment container must have data-pagefind-ignore')
   assertChromeIgnored(postHtml, 'en/posts/sample-post.html')
