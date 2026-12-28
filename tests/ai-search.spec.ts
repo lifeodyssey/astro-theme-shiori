@@ -673,4 +673,119 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
       }
     }
   })
+
+  test('(f) PR #101 alignment: 200% text resize (1024x768 @ 200%) and 720x450 reflow cleanly to mobile 44x44 FAB and bottom sheet', async ({ page }) => {
+    // 1. 1024x768 with `html { font-size: 32px }` (200% text resize)
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await page.addInitScript(() => {
+      const inject = () => {
+        if (document.getElementById('test-ask-ai-resize-200')) {
+          return
+        }
+        const style = document.createElement('style')
+        style.id = 'test-ask-ai-resize-200'
+        style.textContent = 'html { font-size: 32px !important; }'
+        ;(document.head || document.documentElement).appendChild(style)
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', inject, { once: true })
+      }
+      else {
+        inject()
+      }
+      inject()
+    })
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+
+    const closedMetrics = await page.evaluate(() => {
+      const fab = document.getElementById('ask-ai-fab')!.getBoundingClientRect()
+      const footer = document.querySelector('body > footer')!.getBoundingClientRect()
+      const rail = document.querySelector('.site-rail')!
+      const label = document.querySelector('.ask-ai-fab-label')!
+      return {
+        rootFontSize: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        railPosition: getComputedStyle(rail).position,
+        labelDisplay: getComputedStyle(label).display,
+        fab: { left: fab.left, right: fab.right, top: fab.top, bottom: fab.bottom, width: fab.width, height: fab.height },
+        footer: { left: footer.left, right: footer.right, top: footer.top, bottom: footer.bottom, width: footer.width, height: footer.height },
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }
+    })
+
+    expect(closedMetrics.rootFontSize).toBeCloseTo(32, 0)
+    expect(closedMetrics.railPosition).not.toBe('fixed')
+    expect(closedMetrics.labelDisplay).toBe('none')
+    expect(Math.round(closedMetrics.fab.width)).toBe(44)
+    expect(Math.round(closedMetrics.fab.height)).toBe(44)
+    expect(closedMetrics.scrollWidth).toBeLessThanOrEqual(closedMetrics.innerWidth + 1)
+    expect(rectsOverlap(closedMetrics.fab, closedMetrics.footer), 'FAB must not overlap footer at 1024x768 @ 200%').toBe(false)
+
+    // Open bottom sheet under 200% text resize
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+    await expect(page.locator('#ask-ai-scrim')).toBeVisible()
+
+    const openMetrics = await page.evaluate(() => {
+      const panel = document.getElementById('ask-ai-panel')!.getBoundingClientRect()
+      const input = document.getElementById('ask-ai-input')!
+      return {
+        leftMargin: panel.left,
+        rightMargin: window.innerWidth - panel.right,
+        top: panel.top,
+        bottom: panel.bottom,
+        innerHeight: window.innerHeight,
+        innerWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        inputFontSize: Number.parseFloat(getComputedStyle(input).fontSize),
+        sheetLocked: document.documentElement.hasAttribute('data-ask-ai-sheet-open'),
+      }
+    })
+
+    expect(openMetrics.sheetLocked).toBe(true)
+    expect(openMetrics.inputFontSize).toBeGreaterThanOrEqual(16)
+    expect(Math.abs(openMetrics.leftMargin - openMetrics.rightMargin), 'symmetric bottom sheet at 1024x768 @ 200%').toBeLessThanOrEqual(2)
+    expect(openMetrics.top).toBeGreaterThanOrEqual(0)
+    expect(openMetrics.bottom).toBeLessThanOrEqual(openMetrics.innerHeight)
+    expect(openMetrics.scrollWidth).toBeLessThanOrEqual(openMetrics.innerWidth + 1)
+
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#ask-ai-panel')).toBeHidden()
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-ask-ai-sheet-open'))).toBe(false)
+
+    // 2. 720x450 viewport (1440x900 @ 200% browser zoom) without root font override
+    const freshPage = await page.context().newPage()
+    try {
+      await freshPage.setViewportSize({ width: 720, height: 450 })
+      await freshPage.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+      const fabBox = await freshPage.locator('#ask-ai-fab').boundingBox()
+      expect(fabBox).not.toBeNull()
+      expect(Math.round(fabBox!.width)).toBe(44)
+      expect(Math.round(fabBox!.height)).toBe(44)
+
+      await freshPage.locator('#ask-ai-fab').click()
+      await expect(freshPage.locator('#ask-ai-panel')).toBeVisible()
+      await expect(freshPage.locator('#ask-ai-scrim')).toBeVisible()
+      const zoomMetrics = await freshPage.evaluate(() => {
+        const panel = document.getElementById('ask-ai-panel')!.getBoundingClientRect()
+        return {
+          leftMargin: panel.left,
+          rightMargin: window.innerWidth - panel.right,
+          top: panel.top,
+          bottom: panel.bottom,
+          innerHeight: window.innerHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth,
+        }
+      })
+      expect(Math.abs(zoomMetrics.leftMargin - zoomMetrics.rightMargin)).toBeLessThanOrEqual(2)
+      expect(zoomMetrics.top).toBeGreaterThanOrEqual(0)
+      expect(zoomMetrics.bottom).toBeLessThanOrEqual(zoomMetrics.innerHeight)
+      expect(zoomMetrics.scrollWidth).toBeLessThanOrEqual(zoomMetrics.innerWidth + 1)
+    }
+    finally {
+      await freshPage.close()
+    }
+  })
 })

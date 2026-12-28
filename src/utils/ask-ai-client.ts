@@ -188,11 +188,17 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     resetBtn.hidden = view !== 'answer'
   }
 
+  const syncSheetScrollLock = () => {
+    const isMobileSheetOpen = isOpen && getComputedStyle(scrim).display !== 'none'
+    document.documentElement.toggleAttribute('data-ask-ai-sheet-open', isMobileSheetOpen)
+  }
+
   const setOpen = (nextOpen: boolean, restoreFocus = false) => {
     isOpen = nextOpen
     root.dataset.open = String(nextOpen)
     panel.hidden = !nextOpen
     fab.setAttribute('aria-expanded', String(nextOpen))
+    syncSheetScrollLock()
 
     if (!nextOpen) {
       requestSeq++
@@ -555,6 +561,12 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     setOpen(false)
   }, { signal })
 
+  window.addEventListener('resize', () => {
+    if (isOpen) {
+      syncSheetScrollLock()
+    }
+  }, { signal })
+
   const cleanup = () => {
     if (disposed) {
       return
@@ -562,6 +574,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     disposed = true
     requestSeq++
     abortActiveRequest()
+    document.documentElement.removeAttribute('data-ask-ai-sheet-open')
     listenerController.abort()
   }
 

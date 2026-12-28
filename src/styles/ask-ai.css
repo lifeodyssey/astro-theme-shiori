@@ -1,6 +1,10 @@
 /* ============================================================
    Ask AI ("问博客") — v2 minimal paper pill & bottom sheet
    Scoped stylesheet: imported only when `askAi.enabled: true`.
+   Mobile-first: single-column reflow (`< 64em` or `@container page-shell`
+   below `calc(64rem - 20px)`, including 200% text zoom) uses the 44x44 FAB
+   and bottom sheet; desktop `shell-lg` activates the right-rail pill and
+   floating popover aligned flush with the fixed right rail.
    ============================================================ */
 
 .ask-ai-root {
@@ -45,24 +49,27 @@ html.dark .ask-ai-root {
   box-sizing: border-box;
 }
 
-/* Mobile bottom clearance & symmetric fixed viewport insets (< 1024px).
-   Use :has(.ask-ai-root) specificity (0,1,1) so it reliably overrides
-   `html { scrollbar-gutter: stable }` in Layout CSS regardless of chunk order. */
-@media (max-width: 1023.98px) {
+/* Mobile & reflow (< 64em) root scrollbar-gutter reset (specificity 0,1,1 beats
+   `html { scrollbar-gutter: stable }` in global.css regardless of chunk order). */
+@media (max-width: 63.99875em) {
   html:has(.ask-ai-root) {
     scrollbar-gutter: auto;
   }
-
-  html:has(.ask-ai-root[data-open="true"]) {
-    overflow: hidden;
-  }
-
-  body {
-    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
-  }
 }
 
-/* Mobile bottom-sheet backdrop scrim */
+/* Lock background scroll & remove classic scrollbar gutter whenever the mobile
+   bottom sheet is open (both `< 64em` and 200% text-resize single-column reflow). */
+html[data-ask-ai-sheet-open] {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+/* Mobile & single-column reflow bottom clearance so the 44x44 FAB never overlaps Footer text */
+body {
+  padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Mobile bottom-sheet backdrop scrim (shown when open in mobile/reflow mode) */
 .ask-ai-scrim {
   display: none;
   position: fixed;
@@ -71,30 +78,29 @@ html.dark .ask-ai-root {
   background: var(--ask-scrim);
 }
 
-/* Trigger container aligned flush with the right edge of the fixed desktop rail (Footer is at bottom: 5rem) */
+.ask-ai-root[data-open="true"] .ask-ai-scrim {
+  display: block;
+}
+
+/* Mobile & reflow trigger slot (44x44 bottom-right icon button) */
 .ask-ai-fab-slot {
   position: fixed;
-  right: max(5rem, calc(50vw - 35rem));
-  bottom: 1.5rem;
-  width: 14rem;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: auto;
   z-index: 40;
   display: flex;
   justify-content: flex-end;
   pointer-events: none;
 }
 
-@media (min-width: 1024px) and (max-height: 760px) {
-  .ask-ai-fab-slot {
-    bottom: 1.25rem;
-  }
-}
-
 .ask-ai-fab {
   appearance: none;
   pointer-events: auto;
-  height: 36px;
-  padding: 0 13px 0 11px;
-  border-radius: 999px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
   border: 1px solid var(--ask-border-strong);
   background: var(--ask-surface);
   color: var(--ask-fg);
@@ -105,6 +111,7 @@ html.dark .ask-ai-root {
   line-height: 1;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   cursor: pointer;
   white-space: nowrap;
@@ -127,14 +134,23 @@ html.dark .ask-ai-root {
   border-color: var(--ask-fg);
 }
 
-/* Floating Q&A Popover (Desktop >= 1024px) — right edge flush with trigger pill & rail */
+.ask-ai-fab-label {
+  display: none;
+}
+
+.ask-ai-root[data-open="true"] .ask-ai-fab {
+  display: none;
+}
+
+/* Mobile & reflow bottom sheet */
 .ask-ai-panel {
   position: fixed;
-  right: max(5rem, calc(50vw - 35rem));
-  bottom: 4.25rem;
-  width: 348px;
-  max-width: calc(100vw - 2rem);
-  max-height: min(422px, calc(100dvh - 5.5rem));
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-width: none;
+  max-height: min(76dvh, 456px);
   z-index: 60;
   display: flex;
   flex-direction: column;
@@ -144,82 +160,11 @@ html.dark .ask-ai-root {
   border: 1px solid var(--ask-border-strong);
   border-radius: 12px;
   box-shadow: var(--ask-shadow-panel);
-  transform-origin: bottom right;
+  transform-origin: bottom center;
 }
 
 .ask-ai-panel[hidden] {
   display: none;
-}
-
-/* Tall desktop (e.g. 1440x900): generous height (~410px) whose top edge lands
-   squarely in the inter-link whitespace gap above `标签` / `时间线` so full
-   answers + source rows fit cleanly above the fold without slicing any text. */
-@media (min-width: 1024px) and (min-height: 820px) {
-  .ask-ai-panel {
-    min-height: min(410px, calc(100dvh - 5.5rem));
-    max-height: min(414px, calc(100dvh - 5.5rem));
-  }
-}
-
-/* Mid-height desktop (e.g. 1024x768): anchor top edge in the clean whitespace gap between Header and Navbar */
-@media (min-width: 1024px) and (min-height: 761px) and (max-height: 819px) {
-  .ask-ai-panel {
-    min-height: min(444px, calc(100dvh - 5.5rem));
-    max-height: min(452px, calc(100dvh - 5.5rem));
-  }
-}
-
-@media (min-width: 1024px) and (max-width: 1279.98px) {
-  .ask-ai-panel {
-    width: 316px;
-  }
-}
-
-@media (min-width: 1024px) and (max-height: 760px) {
-  .ask-ai-panel {
-    bottom: 4rem;
-    max-height: min(380px, calc(100dvh - 5rem));
-  }
-}
-
-/* Mobile (< 1024px): 44x44 icon trigger + bottom sheet */
-@media (max-width: 1023.98px) {
-  .ask-ai-root[data-open="true"] .ask-ai-scrim {
-    display: block;
-  }
-
-  .ask-ai-fab-slot {
-    right: 14px;
-    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-    width: auto;
-    justify-content: flex-end;
-  }
-
-  .ask-ai-fab {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    justify-content: center;
-    border-radius: 12px;
-  }
-
-  .ask-ai-fab-label {
-    display: none;
-  }
-
-  .ask-ai-root[data-open="true"] .ask-ai-fab {
-    display: none;
-  }
-
-  .ask-ai-panel {
-    left: 8px;
-    right: 8px;
-    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-    width: auto;
-    max-width: none;
-    max-height: min(76dvh, 456px);
-    transform-origin: bottom center;
-  }
 }
 
 /* Panel Header */
@@ -255,8 +200,8 @@ html.dark .ask-ai-root {
   border: 1px solid transparent;
   background: transparent;
   color: var(--ask-fg-secondary);
-  width: 28px;
-  height: 28px;
+  width: 40px;
+  height: 40px;
   border-radius: 6px;
   display: inline-flex;
   align-items: center;
@@ -278,13 +223,6 @@ html.dark .ask-ai-root {
 .ask-ai-icon-btn:focus-visible {
   outline: 2px solid var(--ask-fg);
   outline-offset: -2px;
-}
-
-@media (max-width: 1023.98px) {
-  .ask-ai-icon-btn {
-    width: 40px;
-    height: 40px;
-  }
 }
 
 /* Panel Body */
@@ -321,6 +259,7 @@ html.dark .ask-ai-root {
 .ask-ai-starter-btn {
   appearance: none;
   width: 100%;
+  min-height: 44px;
   text-align: left;
   border: 1px solid var(--ask-border);
   background: var(--ask-bg);
@@ -351,12 +290,6 @@ html.dark .ask-ai-root {
 .ask-ai-starter-btn svg {
   flex-shrink: 0;
   color: var(--ask-fg-muted);
-}
-
-@media (max-width: 1023.98px) {
-  .ask-ai-starter-btn {
-    min-height: 44px;
-  }
 }
 
 /* Answer View */
@@ -527,6 +460,7 @@ html.dark .ask-ai-root {
 
 .ask-ai-limit-btn {
   appearance: none;
+  min-height: 40px;
   border: 1px solid var(--ask-warn-border);
   background: var(--ask-surface);
   color: var(--ask-fg);
@@ -552,27 +486,15 @@ html.dark .ask-ai-root {
   outline-offset: 2px;
 }
 
-@media (max-width: 1023.98px) {
-  .ask-ai-limit-btn {
-    min-height: 40px;
-  }
-}
-
 /* Single-line Input Composer */
 .ask-ai-foot {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--ask-border);
   background: var(--ask-bg);
   flex-shrink: 0;
-}
-
-@media (max-width: 1023.98px) {
-  .ask-ai-foot {
-    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
-  }
 }
 
 .ask-ai-input {
@@ -582,9 +504,10 @@ html.dark .ask-ai-root {
   background: var(--ask-surface);
   color: var(--ask-fg);
   font: inherit;
-  font-size: 13px;
+  /* 16px on mobile/reflow prevents iOS Safari auto-zoom on focus */
+  font-size: 16px;
   line-height: 1.35;
-  padding: 7px 10px;
+  padding: 9px 11px;
   border-radius: 8px;
   caret-color: var(--ask-fg);
   outline: none;
@@ -604,18 +527,10 @@ html.dark .ask-ai-root {
   cursor: not-allowed;
 }
 
-@media (max-width: 1023.98px) {
-  .ask-ai-input {
-    /* 16px prevents iOS Safari auto-zoom on focus */
-    font-size: 16px;
-    padding: 9px 11px;
-  }
-}
-
 .ask-ai-send-btn {
   appearance: none;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
   border: 0;
   border-radius: 8px;
@@ -643,10 +558,126 @@ html.dark .ask-ai-root {
   outline-offset: 2px;
 }
 
-@media (max-width: 1023.98px) {
-  .ask-ai-send-btn {
-    width: 44px;
-    height: 44px;
+/* ============================================================
+   Desktop Multi-Column Shell (`shell-lg` = 64em + @container page-shell)
+   Matches PR #101's exact breakpoint so 200% text zoom cleanly reflows
+   back to the mobile 44x44 FAB + bottom sheet above.
+   ============================================================ */
+
+@media (min-width: 64em) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    body {
+      padding-bottom: 0;
+    }
+
+    .ask-ai-root[data-open="true"] .ask-ai-scrim {
+      display: none;
+    }
+
+    .ask-ai-fab-slot {
+      right: max(5rem, calc(50vw - 35rem));
+      bottom: 1.5rem;
+      width: 14rem;
+      justify-content: flex-end;
+    }
+
+    .ask-ai-fab {
+      width: auto;
+      height: 36px;
+      padding: 0 13px 0 11px;
+      border-radius: 999px;
+    }
+
+    .ask-ai-fab-label {
+      display: inline;
+    }
+
+    .ask-ai-root[data-open="true"] .ask-ai-fab {
+      display: inline-flex;
+    }
+
+    /* Floating Q&A Popover — right edge flush with trigger pill & right rail */
+    .ask-ai-panel {
+      left: auto;
+      right: max(5rem, calc(50vw - 35rem));
+      bottom: 4.25rem;
+      width: 316px;
+      max-width: calc(100vw - 2rem);
+      max-height: min(422px, calc(100dvh - 5.5rem));
+      transform-origin: bottom right;
+    }
+
+    .ask-ai-icon-btn {
+      width: 28px;
+      height: 28px;
+    }
+
+    .ask-ai-starter-btn {
+      min-height: 0;
+    }
+
+    .ask-ai-limit-btn {
+      min-height: 0;
+    }
+
+    .ask-ai-foot {
+      padding: 8px 10px;
+    }
+
+    .ask-ai-input {
+      font-size: 13px;
+      padding: 7px 10px;
+    }
+
+    .ask-ai-send-btn {
+      width: 34px;
+      height: 34px;
+    }
+  }
+}
+
+/* Wide desktop (`shell-xl` = 80em + @container page-shell): 348px popover width */
+@media (min-width: 80em) {
+  @container page-shell (min-width: calc(80rem - 20px)) {
+    .ask-ai-panel {
+      width: 348px;
+    }
+  }
+}
+
+/* Tall desktop (e.g. 1440x900): generous height (~410px) whose top edge lands
+   squarely in the inter-link whitespace gap above `标签` / `时间线` so full
+   answers + source rows fit cleanly above the fold without slicing any text. */
+@media (min-width: 64em) and (min-height: 820px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .ask-ai-panel {
+      min-height: min(410px, calc(100dvh - 5.5rem));
+      max-height: min(414px, calc(100dvh - 5.5rem));
+    }
+  }
+}
+
+/* Mid-height desktop (e.g. 1024x768): anchor top edge in the clean whitespace gap between Header and Navbar */
+@media (min-width: 64em) and (min-height: 761px) and (max-height: 819px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .ask-ai-panel {
+      min-height: min(444px, calc(100dvh - 5.5rem));
+      max-height: min(452px, calc(100dvh - 5.5rem));
+    }
+  }
+}
+
+/* Short desktop (e.g. 1024x600, 1280x640): compact bottom offset matching global.css */
+@media (min-width: 64em) and (max-height: 760px) {
+  @container page-shell (min-width: calc(64rem - 20px)) {
+    .ask-ai-fab-slot {
+      bottom: 1.25rem;
+    }
+
+    .ask-ai-panel {
+      bottom: 4rem;
+      max-height: min(380px, calc(100dvh - 5rem));
+    }
   }
 }
 
