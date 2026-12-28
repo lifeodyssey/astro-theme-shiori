@@ -238,11 +238,15 @@ async function initAiSearch(modal: HTMLDialogElement, container: HTMLElement, to
   }
 
   try {
-    const [cssLoaded, { mountAiSearchUI }] = await Promise.all([
+    const [cssLoaded, aiModule] = await Promise.all([
       ensureStylesheet(searchModalCSS, 'search-modal-css'),
-      import('@/utils/ai-search-client'),
+      import('virtual:retypeset/ai-search-client'),
     ])
-    if (!cssLoaded) {
+    if (!aiModule.mountAiSearchUI || !aiModule.ensureAiSearchStylesheet) {
+      return false
+    }
+    const aiCssLoaded = await aiModule.ensureAiSearchStylesheet()
+    if (!cssLoaded || !aiCssLoaded) {
       throw new Error('Failed to load search modal stylesheet')
     }
 
@@ -250,7 +254,7 @@ async function initAiSearch(modal: HTMLDialogElement, container: HTMLElement, to
       return true
     }
 
-    mountAiSearchUI(container, {
+    aiModule.mountAiSearchUI(container, {
       endpoint: parsed.endpoint,
       maxResults: parsed.maxResults,
       timeoutMs: parsed.timeoutMs,

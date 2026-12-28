@@ -1,4 +1,13 @@
 import { z } from 'zod'
+import {
+  DEFAULT_AI_SEARCH_MAX_RESULTS,
+  DEFAULT_AI_SEARCH_TIMEOUT_MS,
+  DEFAULT_ASK_AI_TIMEOUT_MS,
+  MAX_AI_SEARCH_TIMEOUT_MS,
+  MAX_ASK_AI_TIMEOUT_MS,
+  MIN_AI_SEARCH_TIMEOUT_MS,
+  MIN_ASK_AI_TIMEOUT_MS,
+} from './utils/ai-search'
 
 /**
  * Theme configuration schema.
@@ -44,13 +53,16 @@ const OptionalHttpUrl = z
       }
       try {
         const parsed = new URL(value)
-        return parsed.protocol === 'http:' || parsed.protocol === 'https:'
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return false
+        }
+        return !parsed.search && !parsed.hash
       }
       catch {
         return false
       }
     },
-    { message: 'Expected an http:// or https:// URL' },
+    { message: 'Expected an http:// or https:// base URL without query or hash' },
   )
   .transform(value => value.replace(/\/+$/, ''))
 
@@ -194,8 +206,8 @@ export const ThemeConfigSchema = z.object({
       aiSearch: z
         .object({
           endpoint: OptionalHttpUrl.optional().default(''),
-          maxResults: z.number().int().min(1).max(50).optional().default(8),
-          timeoutMs: z.number().int().min(500).max(60000).optional().default(5000),
+          maxResults: z.number().int().min(1).max(50).optional().default(DEFAULT_AI_SEARCH_MAX_RESULTS),
+          timeoutMs: z.number().int().min(MIN_AI_SEARCH_TIMEOUT_MS).max(MAX_AI_SEARCH_TIMEOUT_MS).optional().default(DEFAULT_AI_SEARCH_TIMEOUT_MS),
           fallbackToPagefind: z.boolean().optional().default(true),
           fallbackOnEmpty: z.boolean().optional().default(true),
           mcpInLlmsTxt: z.boolean().optional().default(false),
@@ -207,7 +219,7 @@ export const ThemeConfigSchema = z.object({
     .object({
       enabled: z.boolean().optional().default(false),
       endpoint: OptionalHttpUrl.optional().default(''),
-      timeoutMs: z.number().int().min(1000).max(120000).optional().default(15000),
+      timeoutMs: z.number().int().min(MIN_ASK_AI_TIMEOUT_MS).max(MAX_ASK_AI_TIMEOUT_MS).optional().default(DEFAULT_ASK_AI_TIMEOUT_MS),
     })
     .prefault({}),
   preload: z

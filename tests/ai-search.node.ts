@@ -16,13 +16,16 @@ import {
   createSearchResultCache,
   detectUrlLocale,
   extractAskAiJsonResponse,
+  extractRawChunks,
   isFilteredGaCrawlerUserAgent,
   isNoiseSearchUrl,
   normalizeAiSearchEndpoint,
   normalizeAiSearchResults,
+  normalizeAskAiSources,
   normalizeDedupeUrl,
   normalizeSearchQuery,
   parseAskAiSseEventData,
+  raceWithAbort,
   splitTextWithCitations,
   stripMarkdownAndHtml,
   validateSafeHttpUrl,
@@ -112,21 +115,30 @@ test('config schema defaults and normalizes search.aiSearch, askAi, and seo.filt
   assert.equal(custom.askAi.endpoint, 'https://ask.zhenjia.dev')
   assert.equal(custom.seo.filterGaCrawler, true)
 
-  // Rejects non-http(s) endpoint protocols and invalid providers
-  assert.equal(
-    ThemeConfigSchema.safeParse({
-      ...defaults,
-      search: { provider: 'ai-search', aiSearch: { endpoint: 'javascript:alert(1)' } },
-    }).success,
-    false,
-  )
-  assert.equal(
-    ThemeConfigSchema.safeParse({
-      ...defaults,
-      askAi: { enabled: true, endpoint: 'ftp://example.com' },
-    }).success,
-    false,
-  )
+  // Rejects non-http(s) protocols, query/hash in base endpoint URLs, and invalid providers
+  for (const badEndpoint of [
+    'javascript:alert(1)',
+    'ftp://example.com',
+    'https://search.zhenjia.dev?foo=bar',
+    'https://search.zhenjia.dev/#section',
+  ]) {
+    assert.equal(
+      ThemeConfigSchema.safeParse({
+        ...defaults,
+        search: { provider: 'ai-search', aiSearch: { endpoint: badEndpoint } },
+      }).success,
+      false,
+      `search.aiSearch.endpoint must reject ${badEndpoint}`,
+    )
+    assert.equal(
+      ThemeConfigSchema.safeParse({
+        ...defaults,
+        askAi: { enabled: true, endpoint: badEndpoint },
+      }).success,
+      false,
+      `askAi.endpoint must reject ${badEndpoint}`,
+    )
+  }
   assert.equal(
     ThemeConfigSchema.safeParse({
       ...defaults,
@@ -138,6 +150,8 @@ test('config schema defaults and normalizes search.aiSearch, askAi, and seo.filt
 
 test('URL safety validation and noise URL filtering block feeds, indexes, and unsafe schemes', () => {
   assert.equal(normalizeAiSearchEndpoint('https://search.zhenjia.dev/'), 'https://search.zhenjia.dev')
+  assert.equal(normalizeAiSearchEndpoint('https://search.zhenjia.dev?a=1'), '')
+  assert.equal(normalizeAiSearchEndpoint('https://search.zhenjia.dev#hash'), '')
   assert.equal(normalizeAiSearchEndpoint('javascript:alert(1)'), '')
   assert.equal(normalizeAiSearchEndpoint('not-a-url'), '')
 
@@ -278,7 +292,140 @@ test('normalizeAiSearchResults deduplicates URLs keeping highest score, prioriti
   )
 })
 
-test('helpers handle URL deduplication, locale detection, markdown stripping, citations, SSE, and LRU cache', () => {
+test('F1: standalone Cloudflare SSE chunks bare JSON array is parsed without dropping sources', () => {
+  const bareArray = [
+    {
+      id: 'c1',
+      score: 0.94,
+      text: 'English chunk body',
+      item: { key: 'https://zhenjia.dev/en/posts/sse-first', metadata: { title: 'SSE First' } },
+    },
+    {
+      id: 'c2',
+      score: 0.86,
+      text: '中文段落内容',
+      item: { key: 'https://zhenjia.dev/posts/sse-second', metadata: { title: 'SSE Second' } },
+    },
+  ]
+
+  assert.equal(extractRawChunks(bareArray).length, 2)
+
+  const sseEvent = parseAskAiSseEventData(JSON.stringify(bareArray))
+  assert.equal(sseEvent.done, false)
+  assert.equal(sseEvent.deltaText, '')
+  assert.equal(sseEvent.chunks?.length, 2)
+  assert.equal(sseEvent.chunks?.[0]?.item?.key, 'https://zhenjia.dev/en/posts/sse-first')
+  assert.equal(sseEvent.chunks?.[1]?.item?.key, 'https://zhenjia.dev/posts/sse-second')
+
+  // Object-wrapped SSE payloads remain supported
+  const wrapped = parseAskAiSseEventData(JSON.stringify({
+    choices: [{ delta: { content: 'Delta text ' } }],
+    chunks: [bareArray[0]],
+  }))
+  assert.equal(wrapped.deltaText, 'Delta text ')
+  assert.equal(wrapped.chunks?.length, 1)
+})
+
+test('F2: Ask AI citation normalization preserves exact 1-based source identity across locales, middle noise, duplicates, and maxResults', () => {
+  // EN-first [1], middle noise [2], ZH-second [3], duplicate of [1] as [4], over-limit [5]
+  const rawChunks = [
+    {
+      id: '1',
+      score: 0.9,
+      text: 'English article first',
+      item: { key: 'https://zhenjia.dev/en/posts/first', metadata: { title: 'First EN' } },
+    },
+    {
+      id: '2-noise',
+      score: 0.99,
+      text: 'Atom feed noise',
+      item: { key: 'https://zhenjia.dev/atom.xml', metadata: { title: 'Atom Feed' } },
+    },
+    {
+      id: '3',
+      score: 0.8,
+      text: '中文文章在第三位',
+      item: { key: 'https://zhenjia.dev/posts/second', metadata: { title: 'Second ZH' } },
+    },
+    {
+      id: '4-dup',
+      score: 0.95,
+      text: 'Duplicate fragment of EN article',
+      item: { key: 'https://zhenjia.dev/en/posts/first#sec-2', metadata: { title: 'First EN' } },
+    },
+    {
+      id: '5-over',
+      score: 0.7,
+      text: 'Third unique article beyond maxResults=2',
+      item: { key: 'https://zhenjia.dev/posts/third', metadata: { title: 'Third ZH' } },
+    },
+  ]
+
+  const { sources, citationIndexMap } = normalizeAskAiSources(rawChunks, {
+    currentLang: 'zh',
+    defaultLocale: 'zh',
+    moreLocales: ['en', 'ja'],
+    maxResults: 2,
+  })
+
+  // Original order preserved on zh page: EN [1] stays first, ZH [3] stays second
+  assert.equal(sources.length, 2)
+  assert.equal(sources[0].citationIndex, 1)
+  assert.equal(sources[0].url, 'https://zhenjia.dev/en/posts/first')
+  assert.equal(sources[1].citationIndex, 3)
+  assert.equal(sources[1].url, 'https://zhenjia.dev/posts/second')
+
+  // Mapping preserves identity without shifting
+  assert.equal(citationIndexMap.get(1), 1)
+  assert.equal(citationIndexMap.has(2), false, 'filtered middle noise must not map to another source')
+  assert.equal(citationIndexMap.get(3), 3)
+  assert.equal(citationIndexMap.get(4), 1, 'duplicate chunk must resolve to canonical source [1]')
+  assert.equal(citationIndexMap.has(5), false, 'over-limit chunk must not map to another source')
+
+  const segments = splitTextWithCitations('A [1], noise [2], B [3], dup [4], over [5].', citationIndexMap)
+  assert.deepEqual(segments, [
+    { type: 'text', text: 'A ' },
+    { type: 'cite', index: 1 },
+    { type: 'text', text: ', noise [2], B ' },
+    { type: 'cite', index: 3 },
+    { type: 'text', text: ', dup ' },
+    { type: 'cite', index: 1 },
+    { type: 'text', text: ', over [5].' },
+  ])
+
+  // JSON Ask AI response keeps EN-first [1] -> EN and ZH-second [2] -> ZH on zh page
+  const askJson = extractAskAiJsonResponse(
+    {
+      choices: [{ message: { content: 'First [1] and second [2].' } }],
+      chunks: [
+        { score: 0.9, text: 'EN body', item: { key: 'https://zhenjia.dev/en/first', metadata: { title: 'EN First' } } },
+        { score: 0.8, text: 'ZH body', item: { key: 'https://zhenjia.dev/second', metadata: { title: 'ZH Second' } } },
+      ],
+    },
+    { currentLang: 'zh', defaultLocale: 'zh', moreLocales: ['en', 'ja'] },
+  )
+  assert.equal(askJson.sources[0].citationIndex, 1)
+  assert.equal(askJson.sources[0].url, 'https://zhenjia.dev/en/first')
+  assert.equal(askJson.sources[1].citationIndex, 2)
+  assert.equal(askJson.sources[1].url, 'https://zhenjia.dev/second')
+})
+
+test('F3: raceWithAbort rejects stalled promises when AbortController aborts', async () => {
+  const controller = new AbortController()
+  const neverResolves = new Promise<string>(() => {})
+  const timer = setTimeout(() => controller.abort(), 25)
+  try {
+    await assert.rejects(
+      () => raceWithAbort(neverResolves, controller.signal),
+      (err: unknown) => err instanceof DOMException && err.name === 'AbortError',
+    )
+  }
+  finally {
+    clearTimeout(timer)
+  }
+})
+
+test('helpers handle URL deduplication, locale detection, markdown stripping, SSE [DONE], and LRU cache', () => {
   assert.equal(normalizeDedupeUrl('https://zhenjia.dev/posts/foo/'), 'https://zhenjia.dev/posts/foo')
   assert.equal(normalizeDedupeUrl('https://zhenjia.dev/posts/foo.html#top'), 'https://zhenjia.dev/posts/foo')
   assert.equal(detectUrlLocale('https://zhenjia.dev/en/posts/foo', 'zh', ['en', 'ja']), 'en')
@@ -289,32 +436,6 @@ test('helpers handle URL deduplication, locale detection, markdown stripping, ci
   assert.equal(stripMarkdownAndHtml('<!-- note --><p>Hello &amp; **world**</p>'), 'Hello & world')
   assert.equal(buildExcerpt('short', 'A longer fallback description from metadata.'), 'A longer fallback description from metadata.')
 
-  // Ask AI JSON response & citation splitting
-  const askJson = extractAskAiJsonResponse(
-    {
-      choices: [{ message: { content: 'First point [1] and second [2] and out-of-range [9].' } }],
-      chunks: [
-        { score: 0.9, text: 'Source one', item: { key: 'https://zhenjia.dev/posts/one', metadata: { title: 'Post One' } } },
-        { score: 0.8, text: 'Source two', item: { key: 'https://zhenjia.dev/en/posts/two', metadata: { title: 'Post Two' } } },
-        { score: 0.99, text: 'Noise', item: { key: 'https://zhenjia.dev/rss.xml', metadata: { title: 'RSS' } } },
-      ],
-    },
-    { currentLang: 'zh' },
-  )
-  assert.equal(askJson.sources.length, 2)
-  assert.deepEqual(splitTextWithCitations(askJson.answer, askJson.sources.length), [
-    { type: 'text', text: 'First point ' },
-    { type: 'cite', index: 1 },
-    { type: 'text', text: ' and second ' },
-    { type: 'cite', index: 2 },
-    { type: 'text', text: ' and out-of-range [9].' },
-  ])
-
-  // SSE parsing
-  assert.deepEqual(parseAskAiSseEventData('{"choices":[{"delta":{"content":"Hello "}}]}'), {
-    deltaText: 'Hello ',
-    done: false,
-  })
   assert.deepEqual(parseAskAiSseEventData('[DONE]'), { deltaText: '', done: true })
 
   // LRU cache eviction
@@ -342,7 +463,7 @@ test('helpers handle URL deduplication, locale detection, markdown stripping, ci
   )
 })
 
-test('default build omits AskAi DOM/CSS/JS and omits MCP from llms.txt', async () => {
+test('default build omits AskAi DOM/CSS/JS, omits AI Search CSS/JS, and omits MCP from llms.txt', async () => {
   const indexHtml = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8')
   const doc = parse(indexHtml)
 
@@ -356,10 +477,21 @@ test('default build omits AskAi DOM/CSS/JS and omits MCP from llms.txt', async (
     false,
     `disabled askAi must emit zero ask-ai assets, found: ${astroFiles.filter(f => /ask[-_]?ai/i.test(f)).join(', ')}`,
   )
+  assert.equal(
+    astroFiles.some(file => /ai-search-modal/i.test(file)),
+    false,
+    'default Pagefind build must not emit ai-search-modal CSS',
+  )
 
   for (const file of astroFiles.filter(f => /^Layout\.[^/]+\.css$/.test(f))) {
     const css = await readFile(new URL(`../dist/_astro/${file}`, import.meta.url), 'utf8')
     assert.equal(css.includes('.ask-ai-'), false, `${file} must not include .ask-ai-* rules when disabled`)
+    assert.equal(css.includes('.ai-search-'), false, `${file} must not include .ai-search-* rules when disabled`)
+  }
+
+  for (const file of astroFiles.filter(f => /^search-modal\.[^/]+\.css$/.test(f))) {
+    const css = await readFile(new URL(`../dist/_astro/${file}`, import.meta.url), 'utf8')
+    assert.equal(css.includes('.ai-search-'), false, `${file} must remain Pagefind-only with 0 AI Search CSS bytes`)
   }
 
   for (const llmsFile of ['dist/llms.txt', 'dist/en/llms.txt', 'dist/ja/llms.txt']) {
@@ -417,10 +549,15 @@ test('build with mcpInLlmsTxt, askAi.enabled, and filterGaCrawler preserves CSP 
     'built HTML must not introduce inline on*= event handler attributes',
   )
 
-  // AskAi DOM & CSS present when enabled
+  // AskAi DOM & scoped AI Search modal CSS emitted when enabled
   assert.ok(doc.querySelector('#ask-ai-root'), 'enabled askAi must render #ask-ai-root')
   assert.ok(doc.querySelector('#ask-ai-fab'), 'enabled askAi must render #ask-ai-fab')
   assert.ok(doc.querySelector('#ask-ai-panel'), 'enabled askAi must render #ask-ai-panel')
+  const enabledAssets = await readdir(join(enabled.outDir, '_astro'))
+  assert.ok(
+    enabledAssets.some(file => /ai-search-modal.*\.css$/i.test(file)),
+    'ai-search build must emit scoped ai-search-modal CSS',
+  )
 
   // MCP appended to /llms.txt and localized /en/llms.txt, /ja/llms.txt without reader UI jargon
   for (const rel of ['llms.txt', 'en/llms.txt', 'ja/llms.txt']) {

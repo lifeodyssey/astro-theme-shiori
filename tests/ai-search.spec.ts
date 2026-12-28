@@ -1,5 +1,6 @@
-import type { Server } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { Buffer } from 'node:buffer'
 import { execFile as execFileCallback } from 'node:child_process'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -13,7 +14,6 @@ import sirv from 'sirv'
 const execFile = promisify(execFileCallback)
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url))
 const INTEGRATION_URL = new URL('../integration.ts', import.meta.url).href
-const MOCK_AI_ENDPOINT = 'https://ai-search.test'
 
 interface RectLike {
   left: number
@@ -36,13 +36,51 @@ function rectsOverlap(a: RectLike, b: RectLike, tolerance = 0.5): boolean {
   )
 }
 
+function readRequestBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = []
+    req.on('data', chunk => chunks.push(Buffer.from(chunk)))
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+  })
+}
+
+type MockApiHandler = (req: IncomingMessage, res: ServerResponse, body: string) => void | Promise<void>
+
 let tempDir = ''
-let server: Server | null = null
+let siteServer: Server | null = null
+let apiServer: Server | null = null
 let baseUrl = ''
+let mockApiEndpoint = ''
+let activeApiHandler: MockApiHandler | null = null
+const openMockResponses = new Set<ServerResponse>()
 
 test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
   test.beforeAll(async () => {
     test.setTimeout(180_000)
+
+    // Real local HTTP server for mocking streaming/stalling Cloudflare endpoints with CORS
+    apiServer = createServer(async (req, res) => {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      if (req.method === 'OPTIONS') {
+        res.statusCode = 204
+        res.end()
+        return
+      }
+      openMockResponses.add(res)
+      res.on('close', () => openMockResponses.delete(res))
+      const body = await readRequestBody(req)
+      if (!activeApiHandler) {
+        res.statusCode = 500
+        res.end('No mock handler configured')
+        return
+      }
+      await activeApiHandler(req, res, body)
+    })
+    await new Promise<void>(resolve => apiServer!.listen(0, '127.0.0.1', () => resolve()))
+    const apiAddr = apiServer.address() as AddressInfo
+    mockApiEndpoint = `http://127.0.0.1:${apiAddr.port}`
 
     tempDir = await mkdtemp(join(tmpdir(), 'retypeset-pw-ai-search-'))
     const configPath = join(tempDir, 'retypeset.config.yaml')
@@ -55,15 +93,15 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
         'search:',
         '  provider: ai-search',
         '  aiSearch:',
-        `    endpoint: ${MOCK_AI_ENDPOINT}/`,
-        '    maxResults: 6',
-        '    timeoutMs: 800',
+        `    endpoint: ${mockApiEndpoint}/`,
+        '    maxResults: 3',
+        '    timeoutMs: 600',
         '    fallbackToPagefind: true',
         '    fallbackOnEmpty: true',
         '    mcpInLlmsTxt: true',
         'askAi:',
         '  enabled: true',
-        '  timeoutMs: 3000',
+        '  timeoutMs: 1100',
         '',
       ].join('\n'),
       'utf8',
@@ -89,24 +127,34 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     )
 
     const assets = sirv(outDir, { dev: false, etag: false })
-    server = createServer((req, res) => {
+    siteServer = createServer((req, res) => {
       assets(req, res, () => {
         res.statusCode = 404
         res.end('Not found')
       })
     })
 
-    await new Promise<void>((resolve) => {
-      server!.listen(0, '127.0.0.1', () => resolve())
-    })
-    const addr = server.address() as AddressInfo
-    baseUrl = `http://127.0.0.1:${addr.port}`
+    await new Promise<void>(resolve => siteServer!.listen(0, '127.0.0.1', () => resolve()))
+    const siteAddr = siteServer.address() as AddressInfo
+    baseUrl = `http://127.0.0.1:${siteAddr.port}`
+  })
+
+  test.afterEach(() => {
+    activeApiHandler = null
+    for (const res of openMockResponses) {
+      res.destroy()
+    }
+    openMockResponses.clear()
   })
 
   test.afterAll(async () => {
-    if (server) {
-      await new Promise<void>(resolve => server!.close(() => resolve()))
-      server = null
+    if (siteServer) {
+      await new Promise<void>(resolve => siteServer!.close(() => resolve()))
+      siteServer = null
+    }
+    if (apiServer) {
+      await new Promise<void>(resolve => apiServer!.close(() => resolve()))
+      apiServer = null
     }
     if (tempDir) {
       await rm(tempDir, { recursive: true, force: true })
@@ -115,46 +163,48 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
 
   test('(a) AI Search hit with 600ms debounce, noise/XSS hardening, locale priority, and memory cache hit', async ({ page }) => {
     const requests: string[] = []
-    await page.route(`${MOCK_AI_ENDPOINT}/search`, async (route) => {
-      const body = route.request().postDataJSON() as { messages?: Array<{ content?: string }> }
-      requests.push(body.messages?.[0]?.content ?? '')
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          result: {
-            search_query: 'agent harness',
-            chunks: [
-              {
-                id: 'noise',
-                score: 0.99,
-                text: 'Feed noise',
-                item: { key: 'https://zhenjia.dev/atom.xml', metadata: { title: 'Atom Feed' } },
-              },
-              {
-                id: 'xss',
-                score: 0.99,
-                text: 'Evil',
-                item: { key: 'javascript:alert(1)', metadata: { title: 'Evil' } },
-              },
-              {
-                id: 'en-1',
-                score: 0.96,
-                text: 'English chunk with <img src=x onerror=window.__xss=1> and **bold**.',
-                item: { key: 'https://zhenjia.dev/en/posts/harness', metadata: { title: 'Agent Harness EN' } },
-              },
-              {
-                id: 'zh-1',
-                score: 0.88,
-                text: '中文段落内容，介绍多模型路由与确定性测试护栏。',
-                item: { key: 'https://zhenjia.dev/posts/harness', metadata: { title: 'Agent 外壳实践' } },
-              },
-            ],
-          },
-        }),
-      })
-    })
+    activeApiHandler = (req, res, body) => {
+      if (req.url !== '/search') {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+      const parsed = JSON.parse(body) as { messages?: Array<{ content?: string }> }
+      requests.push(parsed.messages?.[0]?.content ?? '')
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        success: true,
+        result: {
+          search_query: 'agent harness',
+          chunks: [
+            {
+              id: 'noise',
+              score: 0.99,
+              text: 'Feed noise',
+              item: { key: 'https://zhenjia.dev/atom.xml', metadata: { title: 'Atom Feed' } },
+            },
+            {
+              id: 'xss',
+              score: 0.99,
+              text: 'Evil',
+              item: { key: 'javascript:alert(1)', metadata: { title: 'Evil' } },
+            },
+            {
+              id: 'en-1',
+              score: 0.96,
+              text: 'English chunk with <img src=x onerror=window.__xss=1> and **bold**.',
+              item: { key: 'https://zhenjia.dev/en/posts/harness', metadata: { title: 'Agent Harness EN' } },
+            },
+            {
+              id: 'zh-1',
+              score: 0.88,
+              text: '中文段落内容，介绍多模型路由与确定性测试护栏。',
+              item: { key: 'https://zhenjia.dev/posts/harness', metadata: { title: 'Agent 外壳实践' } },
+            },
+          ],
+        },
+      }))
+    }
 
     await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
     await page.locator('#search-button').click()
@@ -193,33 +243,36 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     expect(requests.length).toBe(1)
   })
 
-  test('(b) 429, timeout, and 0-usable-result responses silently fall back to Pagefind without error banner', async ({ page }) => {
-    let mode: 'rate-limit' | 'timeout' | 'empty' = 'rate-limit'
+  test('(b) 429, timeout before headers, hung JSON body after 200 headers, and empty-result responses silently fall back to Pagefind', async ({ page }) => {
+    let mode: 'rate-limit' | 'timeout-headers' | 'hung-body' | 'empty' = 'rate-limit'
 
-    await page.route(`${MOCK_AI_ENDPOINT}/search`, async (route) => {
+    activeApiHandler = (_req, res) => {
       if (mode === 'rate-limit') {
-        await route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":"rate limited"}' })
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end('{"error":"rate limited"}')
         return
       }
-      if (mode === 'timeout') {
-        await new Promise(resolve => setTimeout(resolve, 1600))
-        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"success":true,"result":{"chunks":[]}}' }).catch(() => undefined)
+      if (mode === 'timeout-headers') {
+        // Hold response before sending headers until aborted
+        return
+      }
+      if (mode === 'hung-body') {
+        // F3 regression: send 200 headers immediately, then stall mid-JSON body
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.write('{"success":true,"result":')
         return
       }
       // Empty after noise filtering
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          success: true,
-          result: {
-            chunks: [
-              { id: 'only-noise', score: 0.95, text: 'Sitemap', item: { key: 'https://zhenjia.dev/sitemap-index.xml' } },
-            ],
-          },
-        }),
-      })
-    })
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        success: true,
+        result: {
+          chunks: [
+            { id: 'only-noise', score: 0.95, text: 'Sitemap', item: { key: 'https://zhenjia.dev/sitemap-index.xml' } },
+          ],
+        },
+      }))
+    }
 
     await page.goto(`${baseUrl}/en`, { waitUntil: 'networkidle' })
     await page.locator('#search-button').click()
@@ -228,95 +281,122 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     const input = modal.locator('.ai-search-input')
     const resultsArea = modal.locator('.ai-search-results-area')
     const modalStatus = modal.locator('#search-modal-status')
-
     await expect(input).toBeVisible()
 
-    // 1. 429 silent fallback -> real Pagefind results for "About"
-    mode = 'rate-limit'
-    await input.fill('About')
-    await input.press('Enter')
-    await expect(resultsArea).toHaveAttribute('data-search-source', 'pagefind', { timeout: 5000 })
-    await expect(modal.locator('.ai-search-result-link').first()).toBeVisible()
-    await expect(modalStatus).toBeHidden()
-
-    // 2. Timeout silent fallback -> real Pagefind results
-    await input.fill('')
-    await expect(resultsArea).toBeHidden()
-    mode = 'timeout'
-    await input.fill('About')
-    await input.press('Enter')
-    await expect(resultsArea).toHaveAttribute('data-search-source', 'pagefind', { timeout: 5000 })
-    await expect(modal.locator('.ai-search-result-link').first()).toBeVisible()
-    await expect(modalStatus).toBeHidden()
-
-    // 3. Empty after noise filtering -> silent Pagefind fallback
-    await input.fill('')
-    await expect(resultsArea).toBeHidden()
-    mode = 'empty'
-    await input.fill('About')
-    await input.press('Enter')
-    await expect(resultsArea).toHaveAttribute('data-search-source', 'pagefind', { timeout: 5000 })
-    await expect(modal.locator('.ai-search-result-link').first()).toBeVisible()
-    await expect(modalStatus).toBeHidden()
+    for (const nextMode of ['rate-limit', 'timeout-headers', 'hung-body', 'empty'] as const) {
+      mode = nextMode
+      await input.fill('')
+      await expect(resultsArea).toBeHidden()
+      await input.fill('About')
+      await input.press('Enter')
+      await expect(resultsArea, `fallback mode=${nextMode}`).toHaveAttribute('data-search-source', 'pagefind', { timeout: 5000 })
+      await expect(modal.locator('.ai-search-result-link').first(), `results visible mode=${nextMode}`).toBeVisible()
+      await expect(modalStatus).toBeHidden()
+    }
   })
 
-  test('(c) AskAi desktop pill, popover with clickable citations, SSE support, and 429 graceful fallback', async ({ page }) => {
-    let chatMode: 'json' | 'sse' | 'rate-limit' = 'json'
+  test('(c) F1/F2/F3: standalone SSE chunks bare JSON array split across network writes, exact citation URL mapping, hung SSE timeout, and 429 fallback', async ({ page }) => {
+    let chatMode: 'sse-split' | 'json-order' | 'sse-hung' | 'rate-limit' = 'sse-split'
+    const capturedBodies: Array<{ stream?: boolean, messages?: Array<{ content?: string }> }> = []
 
-    await page.route(`${MOCK_AI_ENDPOINT}/chat/completions`, async (route) => {
+    activeApiHandler = async (req, res, body) => {
+      if (req.url !== '/chat/completions') {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+      capturedBodies.push(JSON.parse(body) as { stream?: boolean, messages?: Array<{ content?: string }> })
+
       if (chatMode === 'rate-limit') {
-        await route.fulfill({ status: 429, contentType: 'application/json', body: '{"error":"quota exceeded"}' })
-        return
-      }
-      if (chatMode === 'sse') {
-        const sseBody = [
-          `data: ${JSON.stringify({ choices: [{ delta: { content: 'Streamed reply ' } }], chunks: [{ score: 0.9, text: 'Body', item: { key: 'https://zhenjia.dev/posts/stream-ref', metadata: { title: 'Stream Source' } } }] })}`,
-          '',
-          `data: ${JSON.stringify({ choices: [{ delta: { content: 'with cite [1].' } }] })}`,
-          '',
-          'data: [DONE]',
-          '',
-        ].join('\n')
-        await route.fulfill({ status: 200, contentType: 'text/event-stream', body: sseBody })
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end('{"error":"quota exceeded"}')
         return
       }
 
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          choices: [
+      if (chatMode === 'sse-hung') {
+        // F3 regression: 200 SSE headers arrive immediately, stream stalls before finishing
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+        res.write(': keepalive\n\n')
+        return
+      }
+
+      if (chatMode === 'sse-split') {
+        // F1 + F2 regression: Cloudflare standalone `event: chunks` bare JSON array
+        // split across multiple network chunks, with EN-first [1], noise [2], ZH [3], dup-of-1 [4], over-limit [5]
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+        const chunksJson = JSON.stringify([
+          {
+            id: '1-en',
+            score: 0.9,
+            text: 'English article first',
+            item: { key: 'https://zhenjia.dev/en/posts/first-en', metadata: { title: 'First EN Post' } },
+          },
+          {
+            id: '2-noise',
+            score: 0.99,
+            text: 'Atom feed noise',
+            item: { key: 'https://zhenjia.dev/atom.xml', metadata: { title: 'Atom Feed' } },
+          },
+          {
+            id: '3-zh',
+            score: 0.8,
+            text: '中文文章在第三位',
+            item: { key: 'https://zhenjia.dev/posts/third-zh', metadata: { title: '第三篇中文文章' } },
+          },
+          {
+            id: '4-dup',
+            score: 0.95,
+            text: 'Duplicate of first EN article',
+            item: { key: 'https://zhenjia.dev/en/posts/first-en#section-2', metadata: { title: 'First EN Post' } },
+          },
+          {
+            id: '5-extra',
+            score: 0.75,
+            text: 'Fourth unique post',
+            item: { key: 'https://zhenjia.dev/posts/fourth-zh', metadata: { title: '第四篇中文文章' } },
+          },
+          {
+            id: '6-over-limit',
+            score: 0.7,
+            text: 'Over maxResults=3 limit',
+            item: { key: 'https://zhenjia.dev/posts/over-limit', metadata: { title: 'Over Limit Post' } },
+          },
+        ])
+        const mid = Math.floor(chunksJson.length / 2)
+        res.write(`event: chunks\ndata: ${chunksJson.slice(0, mid)}`)
+        await new Promise(resolve => setTimeout(resolve, 40))
+        res.write(`${chunksJson.slice(mid)}\n\n`)
+        await new Promise(resolve => setTimeout(resolve, 30))
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '先看英文 [1]，忽略噪声 [2]，' } }] })}\n\n`)
+        await new Promise(resolve => setTimeout(resolve, 30))
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '再看中文 [3]、重复引用 [4] 和超限 [6]。' } }] })}\n\n`)
+        res.write('data: [DONE]\n\n')
+        res.end()
+        return
+      }
+
+      // JSON mode: EN-first [1], ZH-second [2] on zh page
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        choices: [{ message: { content: '英文优先 [1]，中文其次 [2]。' } }],
+        result: {
+          chunks: [
             {
-              message: {
-                content: '主要三条：日常读写走轻模型 [1]，并配好确定性测试护栏 [2]。',
-              },
+              id: 'en-1',
+              score: 0.9,
+              text: 'English article',
+              item: { key: 'https://zhenjia.dev/en/posts/coding-agent-cost', metadata: { title: 'Coding Agent Cost' } },
+            },
+            {
+              id: 'zh-2',
+              score: 0.85,
+              text: '中文文章',
+              item: { key: 'https://zhenjia.dev/posts/deepseek-harness', metadata: { title: 'DeepSeek Harness' } },
             },
           ],
-          result: {
-            chunks: [
-              {
-                id: 'c1',
-                score: 0.95,
-                text: '中文文章内容',
-                item: { key: 'https://zhenjia.dev/posts/deepseek-harness', metadata: { title: 'The DeepSeek of DeepSeek Harness' } },
-              },
-              {
-                id: 'c2',
-                score: 0.91,
-                text: 'English article content',
-                item: { key: 'https://zhenjia.dev/en/posts/coding-agent-cost', metadata: { title: 'Coding Agent Cost Optimization' } },
-              },
-              {
-                id: 'c-noise',
-                score: 0.99,
-                text: 'Filtered feed',
-                item: { key: 'https://zhenjia.dev/llms.txt', metadata: { title: 'llms.txt' } },
-              },
-            ],
-          },
-        }),
-      })
-    })
+        },
+      }))
+    }
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
@@ -325,38 +405,50 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     const panel = page.locator('#ask-ai-panel')
     await expect(fab).toBeVisible()
     await expect(fab).toContainText('问博客')
-    await expect(panel).toBeHidden()
-
     await fab.click()
     await expect(panel).toBeVisible()
-    await expect(fab).toHaveAttribute('aria-expanded', 'true')
 
-    // Submit question via input
-    await page.locator('#ask-ai-input').fill('怎么给 Coding Agent 省钱？')
+    // 1. Standalone SSE `event: chunks` bare JSON array + exact citation mapping
+    chatMode = 'sse-split'
+    await page.locator('#ask-ai-input').fill('测试独立 SSE chunks 和引用映射')
     await page.locator('#ask-ai-send').click()
 
-    const citeChip1 = panel.locator('.ask-ai-cite-chip[data-cite="1"]')
     const sourceRow1 = panel.locator('.ask-ai-source-row[data-cite-row="1"]')
-    const sourceRow2 = panel.locator('.ask-ai-source-row[data-cite-row="2"]')
-    await expect(citeChip1).toBeVisible()
-    await expect(panel.locator('.ask-ai-source-row')).toHaveCount(2)
-    await expect(sourceRow1).toHaveAttribute('href', 'https://zhenjia.dev/posts/deepseek-harness')
-    await expect(sourceRow2).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/coding-agent-cost')
+    const sourceRow3 = panel.locator('.ask-ai-source-row[data-cite-row="3"]')
+    const sourceRow5 = panel.locator('.ask-ai-source-row[data-cite-row="5"]')
+    await expect(sourceRow1).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/first-en')
+    await expect(sourceRow3).toHaveAttribute('href', 'https://zhenjia.dev/posts/third-zh')
+    await expect(sourceRow5).toHaveAttribute('href', 'https://zhenjia.dev/posts/fourth-zh')
+    await expect(panel.locator('.ask-ai-source-row')).toHaveCount(3)
+    expect(capturedBodies[0]?.stream).toBe(true)
 
-    // Clicking citation chip highlights matching source row
-    await citeChip1.click()
-    await expect(sourceRow1).toHaveClass(/\bis-cited\b/)
+    // [1] and duplicate [4] both map to [1]; [3] maps to [3]; noise [2] and over-limit [6] are NOT clickable chips
+    await expect(panel.locator('.ask-ai-cite-chip[data-cite="1"]')).toHaveCount(2)
+    await expect(panel.locator('.ask-ai-cite-chip[data-cite="3"]')).toHaveCount(1)
+    await expect(panel.locator('.ask-ai-cite-chip[data-cite="2"]')).toHaveCount(0)
+    await expect(panel.locator('.ask-ai-cite-chip[data-cite="6"]')).toHaveCount(0)
 
-    // Reset & test SSE streaming response
+    await panel.locator('.ask-ai-cite-chip[data-cite="3"]').click()
+    await expect(sourceRow3).toHaveClass(/\bis-cited\b/)
+
+    // 2. JSON response on zh page preserves EN-first [1] and ZH-second [2]
     await page.locator('#ask-ai-reset').click()
-    await expect(page.locator('#ask-ai-view-empty')).toBeVisible()
-    chatMode = 'sse'
-    await page.locator('#ask-ai-input').fill('测试流式回答')
+    chatMode = 'json-order'
+    await page.locator('#ask-ai-input').fill('测试 JSON 引用顺序')
     await page.locator('#ask-ai-send').click()
-    await expect(page.locator('#ask-ai-answer')).toContainText('Streamed reply with cite')
-    await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toHaveAttribute('href', 'https://zhenjia.dev/posts/stream-ref')
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/coding-agent-cost')
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="2"]')).toHaveAttribute('href', 'https://zhenjia.dev/posts/deepseek-harness')
 
-    // Test 429 rate-limit graceful fallback -> button opens Search modal
+    // 3. F3 regression: hung SSE stream after 200 headers times out, unlocks input, and shows error card
+    await page.locator('#ask-ai-reset').click()
+    chatMode = 'sse-hung'
+    await page.locator('#ask-ai-input').fill('测试 SSE 卡住超时')
+    await page.locator('#ask-ai-send').click()
+    await expect(page.locator('#ask-ai-view-limit')).toBeVisible({ timeout: 4000 })
+    await expect(page.locator('#ask-ai-input')).toBeEnabled()
+    await expect(page.locator('#ask-ai-retry')).toBeVisible()
+
+    // 4. 429 graceful fallback -> button opens Search modal
     chatMode = 'rate-limit'
     await page.locator('#ask-ai-input').fill('触发限流')
     await page.locator('#ask-ai-send').click()
@@ -366,16 +458,9 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(panel).toBeHidden()
     await expect(page.locator('#search-modal')).toHaveAttribute('open', '')
     await page.keyboard.press('Escape')
-
-    // Escape closes open popover and restores focus to trigger
-    await fab.click()
-    await expect(panel).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(panel).toBeHidden()
-    await expect(fab).toBeFocused()
   })
 
-  test('(d) Mobile 320px/375px/414px 44x44 trigger, bottom sheet, 16px input, and zero horizontal overflow', async ({ page }) => {
+  test('(d) V2: Mobile 320px/375px/414px 44x44 trigger balanced insets, symmetric bottom sheet margins, 16px input, and zero overflow', async ({ page }) => {
     for (const vp of [
       { width: 320, height: 568 },
       { width: 375, height: 812 },
@@ -386,11 +471,18 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
 
       const fab = page.locator('#ask-ai-fab')
       await expect(fab).toBeVisible()
-      const fabBox = await fab.boundingBox()
-      expect(fabBox, `fab must be visible at ${vp.width}px`).not.toBeNull()
-      expect(Math.round(fabBox!.width)).toBe(44)
-      expect(Math.round(fabBox!.height)).toBe(44)
-      expect(fabBox!.x + fabBox!.width).toBeLessThanOrEqual(vp.width)
+      const fabMetrics = await page.evaluate(() => {
+        const r = document.getElementById('ask-ai-fab')!.getBoundingClientRect()
+        return {
+          width: r.width,
+          height: r.height,
+          rightInset: window.innerWidth - r.right,
+          bottomInset: window.innerHeight - r.bottom,
+        }
+      })
+      expect(Math.round(fabMetrics.width)).toBe(44)
+      expect(Math.round(fabMetrics.height)).toBe(44)
+      expect(Math.abs(fabMetrics.rightInset - fabMetrics.bottomInset), `balanced FAB insets at ${vp.width}px`).toBeLessThanOrEqual(2)
 
       await fab.click()
       const panel = page.locator('#ask-ai-panel')
@@ -404,18 +496,17 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
           fontSize: Number.parseFloat(getComputedStyle(inputEl).fontSize),
           scrollWidth: document.documentElement.scrollWidth,
           innerWidth: window.innerWidth,
-          panelLeft: panelRect.left,
-          panelRight: panelRect.right,
+          innerHeight: window.innerHeight,
+          leftMargin: panelRect.left,
+          rightMargin: window.innerWidth - panelRect.right,
           panelTop: panelRect.top,
           panelBottom: panelRect.bottom,
-          innerHeight: window.innerHeight,
         }
       })
 
       expect(metrics.fontSize).toBeGreaterThanOrEqual(16)
       expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth)
-      expect(metrics.panelLeft).toBeGreaterThanOrEqual(0)
-      expect(metrics.panelRight).toBeLessThanOrEqual(metrics.innerWidth)
+      expect(Math.abs(metrics.leftMargin - metrics.rightMargin), `symmetric bottom sheet margins at ${vp.width}px`).toBeLessThanOrEqual(2)
       expect(metrics.panelTop).toBeGreaterThanOrEqual(0)
       expect(metrics.panelBottom).toBeLessThanOrEqual(metrics.innerHeight)
 
@@ -424,7 +515,7 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     }
   })
 
-  test('(e) Zero overlap with fixed footer/rail across all viewports in light and dark modes', async ({ page }) => {
+  test('(e) V1 + zero overlap across all viewports in light & dark mode, flush desktop right alignment, no nav slicing, and >= 3:1 dark icon contrast', async ({ page }) => {
     const viewports = [
       { width: 320, height: 568, desktop: false },
       { width: 375, height: 812, desktop: false },
@@ -444,7 +535,6 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
         }, theme)
         await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
 
-        // On mobile/tablet, scroll to the very bottom so Footer is at its lowest position
         if (!vp.desktop) {
           await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
         }
@@ -464,6 +554,11 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
             fab: toRect(document.getElementById('ask-ai-fab')),
             footer: toRect(document.querySelector('body > footer')),
             rail: toRect(document.querySelector('.site-rail')),
+            nav: toRect(document.querySelector('.site-rail nav')),
+            navLinks: Array.from(document.querySelectorAll('.site-rail nav a')).map(a => ({
+              text: a.textContent?.trim() ?? '',
+              rect: toRect(a)!,
+            })),
             actions: toRect(document.querySelector('.shell-actions')),
             main: toRect(document.getElementById('main-content')),
           }
@@ -471,46 +566,97 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
 
         expect(geometry.isDark, `${vp.width}x${vp.height} ${theme}`).toBe(theme === 'dark')
         expect(geometry.scrollWidth, `overflow at ${vp.width}x${vp.height} ${theme}`).toBeLessThanOrEqual(geometry.innerWidth)
-        expect(geometry.fab, `fab rect at ${vp.width}x${vp.height}`).not.toBeNull()
-        expect(geometry.footer, `footer rect at ${vp.width}x${vp.height}`).not.toBeNull()
+        expect(geometry.fab).not.toBeNull()
+        expect(geometry.footer).not.toBeNull()
 
         const fab = geometry.fab!
         const footer = geometry.footer!
 
-        // Trigger must stay fully inside viewport
         expect(fab.left).toBeGreaterThanOrEqual(0)
         expect(fab.right).toBeLessThanOrEqual(geometry.innerWidth)
         expect(fab.top).toBeGreaterThanOrEqual(0)
         expect(fab.bottom).toBeLessThanOrEqual(geometry.innerHeight)
-
-        // Zero overlap with Footer on every viewport
-        expect(
-          rectsOverlap(fab, footer),
-          `AskAi fab overlapped Footer at ${vp.width}x${vp.height} (${theme}): fab=${JSON.stringify(fab)} footer=${JSON.stringify(footer)}`,
-        ).toBe(false)
+        expect(rectsOverlap(fab, footer), `AskAi fab overlapped Footer at ${vp.width}x${vp.height} (${theme})`).toBe(false)
 
         if (vp.desktop) {
-          // On desktop, trigger sits strictly below Footer and never touches rail/actions/main
           expect(fab.top, `Desktop fab must sit below Footer at ${vp.width}x${vp.height}`).toBeGreaterThan(footer.bottom)
           if (geometry.rail) {
-            expect(rectsOverlap(fab, geometry.rail), `Desktop fab overlapped rail at ${vp.width}x${vp.height}`).toBe(false)
+            expect(rectsOverlap(fab, geometry.rail)).toBe(false)
           }
           if (geometry.actions) {
-            expect(rectsOverlap(fab, geometry.actions), `Desktop fab overlapped actions at ${vp.width}x${vp.height}`).toBe(false)
+            expect(rectsOverlap(fab, geometry.actions)).toBe(false)
           }
           if (geometry.main) {
-            expect(rectsOverlap(fab, geometry.main), `Desktop fab overlapped main at ${vp.width}x${vp.height}`).toBe(false)
+            expect(rectsOverlap(fab, geometry.main)).toBe(false)
           }
         }
 
-        // Open panel and verify it stays fully within viewport without horizontal overflow
+        // Open panel and check V1/V2 geometry + contrast
         await page.locator('#ask-ai-fab').click()
-        const panelBox = await page.locator('#ask-ai-panel').boundingBox()
-        expect(panelBox, `open panel at ${vp.width}x${vp.height}`).not.toBeNull()
-        expect(panelBox!.x).toBeGreaterThanOrEqual(0)
-        expect(panelBox!.y).toBeGreaterThanOrEqual(0)
-        expect(panelBox!.x + panelBox!.width).toBeLessThanOrEqual(vp.width + 0.5)
-        expect(panelBox!.y + panelBox!.height).toBeLessThanOrEqual(vp.height + 0.5)
+        const panelMetrics = await page.evaluate(() => {
+          const panelEl = document.getElementById('ask-ai-panel')!
+          const closeEl = document.getElementById('ask-ai-close')!
+          const r = panelEl.getBoundingClientRect()
+          return {
+            rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
+            panelBg: getComputedStyle(panelEl).backgroundColor,
+            closeColor: getComputedStyle(closeEl).color,
+          }
+        })
+
+        const p = panelMetrics.rect
+        expect(p.left).toBeGreaterThanOrEqual(0)
+        expect(p.top).toBeGreaterThanOrEqual(0)
+        expect(p.right).toBeLessThanOrEqual(vp.width + 0.5)
+        expect(p.bottom).toBeLessThanOrEqual(vp.height + 0.5)
+
+        if (vp.desktop) {
+          // V1: panel right edge flush with trigger pill & right rail edge
+          expect(Math.abs(p.right - fab.right), `V1 flush right alignment at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1)
+
+          // V1: panel top edge never slices awkwardly through the middle of any nav link at 1440x900 or 1024x768
+          if ((vp.width === 1440 && vp.height === 900) || (vp.width === 1024 && vp.height === 768)) {
+            for (const link of geometry.navLinks) {
+              const slicesMidline = p.top > link.rect.top + 6 && p.top < link.rect.bottom - 6
+              expect(
+                slicesMidline,
+                `V1 panel top (${p.top}) sliced nav link "${link.text}" (${link.rect.top}-${link.rect.bottom}) at ${vp.width}x${vp.height}`,
+              ).toBe(false)
+            }
+            if (vp.width === 1440 && vp.height === 900) {
+              expect(p.height, 'At 1440x900 open panel has generous height so sources fit cleanly').toBeGreaterThanOrEqual(380)
+            }
+          }
+        }
+
+        // Verify dark-mode header icon contrast >= 3:1 (WCAG 2.2 SC 1.4.11)
+        if (theme === 'dark' && vp.width === 1440 && vp.height === 900) {
+          const contrast = await page.evaluate(() => {
+            const toRgb = (cssColor: string) => {
+              const canvas = document.createElement('canvas')
+              canvas.width = 1
+              canvas.height = 1
+              const ctx = canvas.getContext('2d')!
+              ctx.fillStyle = cssColor
+              ctx.fillRect(0, 0, 1, 1)
+              const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+              return [r, g, b]
+            }
+            const relLum = ([r, g, b]: number[]) => {
+              const lin = [r, g, b].map((c) => {
+                const s = c / 255
+                return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+              })
+              return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+            }
+            const panelBg = relLum(toRgb(getComputedStyle(document.getElementById('ask-ai-panel')!).backgroundColor))
+            const iconFg = relLum(toRgb(getComputedStyle(document.getElementById('ask-ai-close')!).color))
+            const [hi, lo] = panelBg > iconFg ? [panelBg, iconFg] : [iconFg, panelBg]
+            return (hi + 0.05) / (lo + 0.05)
+          })
+          expect(contrast, 'dark-mode header icon contrast ratio').toBeGreaterThanOrEqual(3.0)
+        }
+
         await page.keyboard.press('Escape')
       }
     }

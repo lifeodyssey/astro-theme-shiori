@@ -1,14 +1,18 @@
 import type { AiSearchResult } from '@/utils/ai-search'
+import aiSearchModalCSS from '@/styles/ai-search-modal.css?url'
 import {
   AI_SEARCH_DEBOUNCE_MS,
   createSearchResultCache,
   DEFAULT_AI_SEARCH_MAX_RESULTS,
   DEFAULT_AI_SEARCH_TIMEOUT_MS,
+  MIN_AI_SEARCH_TIMEOUT_MS,
   normalizeAiSearchResults,
   normalizeSearchQuery,
+  raceWithAbort,
   stripMarkdownAndHtml,
   validateSafeHttpUrl,
 } from '@/utils/ai-search'
+import { ensureStylesheet } from '@/utils/stylesheet'
 
 export interface MountAiSearchOptions {
   endpoint: string
@@ -55,6 +59,10 @@ const activeCleanups = new Set<() => void>()
 
 let pagefindCorePromise: Promise<PagefindCoreApi> | null = null
 let beforeSwapListenerBound = false
+
+export function ensureAiSearchStylesheet(): Promise<boolean> {
+  return ensureStylesheet(aiSearchModalCSS, 'ai-search-modal-css')
+}
 
 function cleanupAllAiSearchControllers() {
   for (const cleanup of Array.from(activeCleanups)) {
@@ -207,8 +215,7 @@ export function mountAiSearchUI(
   const { signal } = listenerController
 
   let debounceTimerId: number | null = null
-  let fetchController: AbortController | null = null
-  let requestTimeoutId: number | null = null
+  let cancelActiveRequest: (() => void) | null = null
   let requestSeq = 0
   let disposed = false
 
@@ -224,18 +231,15 @@ export function mountAiSearchUI(
     })
   }
 
-  const clearTimersAndFetch = () => {
+  const clearPendingWork = () => {
     if (debounceTimerId !== null) {
       window.clearTimeout(debounceTimerId)
       debounceTimerId = null
     }
-    if (requestTimeoutId !== null) {
-      window.clearTimeout(requestTimeoutId)
-      requestTimeoutId = null
-    }
-    if (fetchController) {
-      fetchController.abort()
-      fetchController = null
+    if (cancelActiveRequest) {
+      const cancel = cancelActiveRequest
+      cancelActiveRequest = null
+      cancel()
     }
   }
 
@@ -351,7 +355,7 @@ export function mountAiSearchUI(
 
   const runQuery = async (rawQuery: string) => {
     const trimmed = rawQuery.trim()
-    clearTimersAndFetch()
+    clearPendingWork()
     const seq = ++requestSeq
 
     if (!trimmed) {
@@ -369,87 +373,93 @@ export function mountAiSearchUI(
     renderMessage(options.loadingLabel, false)
     resultsArea.removeAttribute('data-search-source')
 
+    // Each request owns its own AbortController + timeout spanning BOTH headers
+    // and full JSON body read; cleared only in this request's finally block.
     const controller = new AbortController()
-    fetchController = controller
-    const timeoutMs = Math.max(500, options.timeoutMs || DEFAULT_AI_SEARCH_TIMEOUT_MS)
-    requestTimeoutId = window.setTimeout(() => {
+    const timeoutMs = Math.max(MIN_AI_SEARCH_TIMEOUT_MS, options.timeoutMs || DEFAULT_AI_SEARCH_TIMEOUT_MS)
+    const localTimerId = window.setTimeout(() => {
       controller.abort()
     }, timeoutMs)
 
+    const cancelThisRequest = () => {
+      window.clearTimeout(localTimerId)
+      controller.abort()
+    }
+    cancelActiveRequest = cancelThisRequest
+
+    let payload: unknown
+    let ok = false
+
     try {
-      const response = await fetch(`${options.endpoint}/search`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: trimmed }],
+      const response = await raceWithAbort(
+        fetch(`${options.endpoint}/search`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [{ role: 'user', content: trimmed }],
+          }),
+          signal: controller.signal,
         }),
-        signal: controller.signal,
-      })
-
-      if (requestTimeoutId !== null) {
-        window.clearTimeout(requestTimeoutId)
-        requestTimeoutId = null
-      }
+        controller.signal,
+      )
 
       if (disposed || seq !== requestSeq) {
         return
       }
 
-      if (!response.ok) {
-        if (options.fallbackToPagefind) {
-          await runPagefindFallback(trimmed, seq)
-        }
-        else {
-          renderMessage(options.errorLabel)
-        }
-        return
-      }
-
-      const payload = await response.json() as unknown
-      if (disposed || seq !== requestSeq) {
-        return
-      }
-
-      const results = normalizeAiSearchResults(payload, {
-        currentLang: options.currentLang,
-        defaultLocale: options.defaultLocale,
-        moreLocales: options.moreLocales,
-        basePath: options.basePath,
-        maxResults: options.maxResults,
-      })
-
-      if (results.length > 0) {
-        searchCache.set(normalizedKey, results)
-        renderResults(results, 'ai-search')
-        return
-      }
-
-      if (options.fallbackOnEmpty) {
-        await runPagefindFallback(trimmed, seq)
-      }
-      else {
-        renderResults([], 'ai-search')
+      if (response.ok) {
+        payload = await raceWithAbort(response.json() as Promise<unknown>, controller.signal)
+        ok = true
       }
     }
     catch {
-      if (requestTimeoutId !== null) {
-        window.clearTimeout(requestTimeoutId)
-        requestTimeoutId = null
+      ok = false
+    }
+    finally {
+      window.clearTimeout(localTimerId)
+      if (cancelActiveRequest === cancelThisRequest) {
+        cancelActiveRequest = null
       }
-      if (disposed || seq !== requestSeq) {
-        return
-      }
+    }
+
+    if (disposed || seq !== requestSeq) {
+      return
+    }
+
+    if (!ok) {
       if (options.fallbackToPagefind) {
         await runPagefindFallback(trimmed, seq)
       }
       else {
         renderMessage(options.errorLabel)
       }
+      return
+    }
+
+    const results = normalizeAiSearchResults(payload, {
+      currentLang: options.currentLang,
+      defaultLocale: options.defaultLocale,
+      moreLocales: options.moreLocales,
+      basePath: options.basePath,
+      maxResults: options.maxResults,
+    })
+
+    if (results.length > 0) {
+      searchCache.set(normalizedKey, results)
+      renderResults(results, 'ai-search')
+      return
+    }
+
+    if (options.fallbackOnEmpty) {
+      await runPagefindFallback(trimmed, seq)
+    }
+    else {
+      renderResults([], 'ai-search')
     }
   }
 
   input.addEventListener('input', () => {
-    clearTimersAndFetch()
+    clearPendingWork()
     const value = input.value.trim()
     if (!value) {
       requestSeq++
@@ -504,7 +514,7 @@ export function mountAiSearchUI(
   const modal = container.closest('dialog')
   modal?.addEventListener('close', () => {
     requestSeq++
-    clearTimersAndFetch()
+    clearPendingWork()
   }, { signal })
 
   const cleanup = () => {
@@ -513,7 +523,7 @@ export function mountAiSearchUI(
     }
     disposed = true
     requestSeq++
-    clearTimersAndFetch()
+    clearPendingWork()
     listenerController.abort()
     statusRegion.remove()
     mountedControllers.delete(container)
@@ -524,7 +534,7 @@ export function mountAiSearchUI(
     focusInput: () => input.focus(),
     abortPending: () => {
       requestSeq++
-      clearTimersAndFetch()
+      clearPendingWork()
     },
     cleanup,
   }

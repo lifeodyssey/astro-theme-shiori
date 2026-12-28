@@ -1,7 +1,11 @@
 export const DEFAULT_AI_SEARCH_MAX_RESULTS = 8
 export const DEFAULT_AI_SEARCH_TIMEOUT_MS = 5000
+export const MIN_AI_SEARCH_TIMEOUT_MS = 500
+export const MAX_AI_SEARCH_TIMEOUT_MS = 60_000
 export const AI_SEARCH_DEBOUNCE_MS = 600
 export const DEFAULT_ASK_AI_TIMEOUT_MS = 15000
+export const MIN_ASK_AI_TIMEOUT_MS = 1000
+export const MAX_ASK_AI_TIMEOUT_MS = 120_000
 export const AI_SEARCH_CACHE_MAX_ENTRIES = 64
 export const MAX_EXCERPT_LENGTH = 220
 
@@ -52,6 +56,16 @@ export interface AiSearchResult {
   locale: string
 }
 
+export interface AskAiSource extends AiSearchResult {
+  citationIndex: number
+}
+
+export interface AskAiNormalizedSources {
+  sources: AskAiSource[]
+  /** Maps every original 1-based chunk index to the canonical visible source citationIndex. */
+  citationIndexMap: Map<number, number>
+}
+
 export interface NormalizeAiSearchOptions {
   currentLang: string
   defaultLocale?: string
@@ -62,7 +76,8 @@ export interface NormalizeAiSearchOptions {
 
 export interface AskAiResponse {
   answer: string
-  sources: AiSearchResult[]
+  sources: AskAiSource[]
+  citationIndexMap: Map<number, number>
 }
 
 export type AnswerSegment
@@ -97,6 +112,9 @@ export function normalizeAiSearchEndpoint(raw: string | undefined | null): strin
   try {
     const parsed = new URL(trimmed)
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return ''
+    }
+    if (parsed.search || parsed.hash) {
       return ''
     }
     return trimmed.replace(/\/+$/, '')
@@ -282,6 +300,10 @@ function fallbackTitleFromUrl(href: string): string {
 }
 
 export function extractRawChunks(payload: unknown): RawAiSearchChunk[] {
+  // Cloudflare AI Search SSE `event: chunks` emits a standalone bare JSON array.
+  if (Array.isArray(payload)) {
+    return payload.filter((item): item is RawAiSearchChunk => Boolean(item) && typeof item === 'object')
+  }
   if (!payload || typeof payload !== 'object') {
     return []
   }
@@ -345,6 +367,10 @@ function normalizeChunk(
   }
 }
 
+/**
+ * Normalize and rank `/search` chunks: filters noise & unsafe URLs, deduplicates
+ * keeping the highest score, prioritizes `currentLang`, and sorts by score desc.
+ */
 export function normalizeAiSearchResults(
   payload: unknown,
   options: NormalizeAiSearchOptions,
@@ -357,9 +383,7 @@ export function normalizeAiSearchResults(
     maxResults = DEFAULT_AI_SEARCH_MAX_RESULTS,
   } = options
 
-  const chunks = Array.isArray(payload)
-    ? (payload as RawAiSearchChunk[])
-    : extractRawChunks(payload)
+  const chunks = extractRawChunks(payload)
   const deduped = new Map<string, AiSearchResult>()
 
   for (const chunk of chunks) {
@@ -390,8 +414,74 @@ export function normalizeAiSearchResults(
   return results.slice(0, Math.max(1, maxResults))
 }
 
+/**
+ * Normalize Ask AI sources while strictly preserving each source's original
+ * 1-based citation identity (NO locale/score re-ranking).
+ *
+ * - Filtered middle noise/unsafe chunks leave their original index unmapped so
+ *   subsequent citations never shift onto the wrong article.
+ * - Duplicate normalized URLs map their later index to the canonical source's
+ *   `citationIndex`.
+ * - Sources beyond `maxResults` remain unmapped so no citation chip points to
+ *   a missing or wrong row.
+ */
+export function normalizeAskAiSources(
+  payload: unknown,
+  options: NormalizeAiSearchOptions,
+): AskAiNormalizedSources {
+  const {
+    defaultLocale = 'zh',
+    moreLocales = ['en', 'ja'],
+    basePath = '',
+    maxResults = DEFAULT_AI_SEARCH_MAX_RESULTS,
+  } = options
+
+  const chunks = extractRawChunks(payload)
+  const limit = Math.max(1, maxResults)
+  const sources: AskAiSource[] = []
+  const byDedupeKey = new Map<string, AskAiSource>()
+  const citationIndexMap = new Map<number, number>()
+
+  for (let i = 0; i < chunks.length; i++) {
+    const rawCitationIndex = i + 1
+    const normalized = normalizeChunk(chunks[i], defaultLocale, moreLocales, basePath)
+    if (!normalized) {
+      continue
+    }
+
+    const existing = byDedupeKey.get(normalized.dedupeKey)
+    if (existing) {
+      citationIndexMap.set(rawCitationIndex, existing.citationIndex)
+      if (
+        normalized.result.score > existing.score
+        || (normalized.result.score === existing.score && normalized.result.excerpt.length > existing.excerpt.length)
+      ) {
+        existing.score = normalized.result.score
+        if (normalized.result.excerpt) {
+          existing.excerpt = normalized.result.excerpt
+        }
+      }
+      continue
+    }
+
+    if (sources.length >= limit) {
+      continue
+    }
+
+    const entry: AskAiSource = {
+      ...normalized.result,
+      citationIndex: rawCitationIndex,
+    }
+    sources.push(entry)
+    byDedupeKey.set(normalized.dedupeKey, entry)
+    citationIndexMap.set(rawCitationIndex, rawCitationIndex)
+  }
+
+  return { sources, citationIndexMap }
+}
+
 function extractAnswerString(payload: unknown): string {
-  if (!payload || typeof payload !== 'object') {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     return ''
   }
   const obj = payload as Record<string, unknown>
@@ -433,8 +523,8 @@ export function extractAskAiJsonResponse(
   options: NormalizeAiSearchOptions,
 ): AskAiResponse {
   const answer = sanitizeAskAnswerText(extractAnswerString(payload))
-  const sources = normalizeAiSearchResults(payload, options)
-  return { answer, sources }
+  const { sources, citationIndexMap } = normalizeAskAiSources(payload, options)
+  return { answer, sources, citationIndexMap }
 }
 
 export function parseAskAiSseEventData(rawData: string): AskAiSseEvent {
@@ -461,12 +551,19 @@ export function parseAskAiSseEventData(rawData: string): AskAiSseEvent {
   }
 }
 
-export function splitTextWithCitations(text: string, maxSourceIndex: number): AnswerSegment[] {
+export function splitTextWithCitations(
+  text: string,
+  citationLookup: ReadonlyMap<number, number> | number,
+): AnswerSegment[] {
   if (!text) {
     return []
   }
-  if (maxSourceIndex <= 0) {
-    return [{ type: 'text', text }]
+
+  const resolveCitation = (rawNum: number): number | null => {
+    if (typeof citationLookup === 'number') {
+      return rawNum >= 1 && rawNum <= citationLookup ? rawNum : null
+    }
+    return citationLookup.get(rawNum) ?? null
   }
 
   const segments: AnswerSegment[] = []
@@ -475,15 +572,19 @@ export function splitTextWithCitations(text: string, maxSourceIndex: number): An
 
   for (const match of text.matchAll(pattern)) {
     const matchIndex = match.index ?? 0
-    const citationNum = Number.parseInt(match[1], 10)
-    if (!Number.isInteger(citationNum) || citationNum < 1 || citationNum > maxSourceIndex) {
+    const rawNum = Number.parseInt(match[1], 10)
+    if (!Number.isInteger(rawNum) || rawNum < 1) {
+      continue
+    }
+    const targetIndex = resolveCitation(rawNum)
+    if (targetIndex === null) {
       continue
     }
 
     if (matchIndex > lastIndex) {
       segments.push({ type: 'text', text: text.slice(lastIndex, matchIndex) })
     }
-    segments.push({ type: 'cite', index: citationNum })
+    segments.push({ type: 'cite', index: targetIndex })
     lastIndex = matchIndex + match[0].length
   }
 
@@ -492,6 +593,29 @@ export function splitTextWithCitations(text: string, maxSourceIndex: number): An
   }
 
   return segments
+}
+
+export function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException('The operation was aborted.', 'AbortError'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
 }
 
 export function createSearchResultCache<T>(

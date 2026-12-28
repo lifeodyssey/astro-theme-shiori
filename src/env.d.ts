@@ -39,3 +39,8 @@ declare module 'virtual:retypeset/ask-ai' {
 
   export const askAiWidgets: readonly AstroComponentFactory[]
 }
+
+declare module 'virtual:retypeset/ai-search-client' {
+  export const ensureAiSearchStylesheet: (() => Promise<boolean>) | null
+  export const mountAiSearchUI: typeof import('./utils/ai-search-client').mountAiSearchUI | null
+}

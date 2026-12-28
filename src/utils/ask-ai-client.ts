@@ -1,10 +1,12 @@
-import type { AiSearchResult, RawAiSearchChunk } from '@/utils/ai-search'
+import type { AskAiSource, RawAiSearchChunk } from '@/utils/ai-search'
 import {
   DEFAULT_AI_SEARCH_MAX_RESULTS,
   DEFAULT_ASK_AI_TIMEOUT_MS,
   extractAskAiJsonResponse,
-  normalizeAiSearchResults,
+  MIN_ASK_AI_TIMEOUT_MS,
+  normalizeAskAiSources,
   parseAskAiSseEventData,
+  raceWithAbort,
   sanitizeAskAnswerText,
   splitTextWithCitations,
 } from '@/utils/ai-search'
@@ -51,7 +53,7 @@ function readConfig(root: HTMLElement): AskAiDatasetConfig | null {
 function renderAnswerParagraphs(
   container: HTMLElement,
   answerText: string,
-  sourceCount: number,
+  citationIndexMap: ReadonlyMap<number, number>,
   citeLabelTemplate: string,
   onCiteClick: (index: number) => void,
 ) {
@@ -63,7 +65,7 @@ function renderAnswerParagraphs(
 
   for (const para of paragraphs) {
     const p = document.createElement('p')
-    const segments = splitTextWithCitations(para, sourceCount)
+    const segments = splitTextWithCitations(para, citationIndexMap)
     for (const seg of segments) {
       if (seg.type === 'text') {
         p.appendChild(document.createTextNode(seg.text))
@@ -85,7 +87,7 @@ function renderAnswerParagraphs(
 
 function renderSources(
   container: HTMLElement,
-  sources: AiSearchResult[],
+  sources: AskAiSource[],
 ): HTMLAnchorElement[] {
   container.textContent = ''
   if (sources.length === 0) {
@@ -95,8 +97,8 @@ function renderSources(
 
   container.hidden = false
   const rows: HTMLAnchorElement[] = []
-  sources.forEach((source, idx) => {
-    const num = idx + 1
+  for (const source of sources) {
+    const num = source.citationIndex
     const link = document.createElement('a')
     link.className = 'ask-ai-source-row'
     link.href = source.url
@@ -113,7 +115,7 @@ function renderSources(
     link.append(titleSpan, langSpan)
     container.appendChild(link)
     rows.push(link)
-  })
+  }
   return rows
 }
 
@@ -160,18 +162,14 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   let isRateLimited = false
   let lastQuestion = ''
   let requestSeq = 0
-  let fetchController: AbortController | null = null
-  let timeoutId: number | null = null
+  let cancelActiveRequest: (() => void) | null = null
   let disposed = false
 
-  const abortFetch = () => {
-    if (timeoutId !== null) {
-      window.clearTimeout(timeoutId)
-      timeoutId = null
-    }
-    if (fetchController) {
-      fetchController.abort()
-      fetchController = null
+  const abortActiveRequest = () => {
+    if (cancelActiveRequest) {
+      const cancel = cancelActiveRequest
+      cancelActiveRequest = null
+      cancel()
     }
   }
 
@@ -198,7 +196,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
 
     if (!nextOpen) {
       requestSeq++
-      abortFetch()
+      abortActiveRequest()
       syncComposerDisabled(false)
       if (restoreFocus && fab.isConnected) {
         fab.focus()
@@ -237,7 +235,11 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     syncComposerDisabled(false)
   }
 
-  const renderFinalAnswer = (answer: string, sources: AiSearchResult[]) => {
+  const renderFinalAnswer = (
+    answer: string,
+    sources: AskAiSource[],
+    citationIndexMap: ReadonlyMap<number, number>,
+  ) => {
     loadingEl.hidden = true
     const cleanAnswer = answer.trim()
     if (!cleanAnswer) {
@@ -248,7 +250,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     renderAnswerParagraphs(
       answerEl,
       cleanAnswer,
-      sources.length,
+      citationIndexMap,
       config.citeLabelTemplate,
       highlightSourceRow,
     )
@@ -256,7 +258,11 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     syncComposerDisabled(false)
   }
 
-  const consumeSseStream = async (response: Response, seq: number) => {
+  const consumeSseStream = async (
+    response: Response,
+    seq: number,
+    requestSignal: AbortSignal,
+  ) => {
     const reader = response.body?.getReader()
     if (!reader) {
       showFallbackCard('error')
@@ -264,9 +270,11 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     }
 
     const decoder = new TextDecoder()
-    let buffer = ''
+    let lineBuffer = ''
+    let eventDataLines: string[] = []
     let rawAnswer = ''
     const collectedChunks: RawAiSearchChunk[] = []
+    let finished = false
 
     const normalizeOptions = {
       currentLang: config.currentLang,
@@ -276,52 +284,92 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       maxResults: config.maxResults || DEFAULT_AI_SEARCH_MAX_RESULTS,
     }
 
+    const flushEvent = () => {
+      if (eventDataLines.length === 0) {
+        return
+      }
+      const dataPayload = eventDataLines.join('\n')
+      eventDataLines = []
+
+      const event = parseAskAiSseEventData(dataPayload)
+      if (event.chunks) {
+        collectedChunks.push(...event.chunks)
+      }
+      if (event.deltaText) {
+        rawAnswer += event.deltaText
+        loadingEl.hidden = true
+        const { sources: partialSources, citationIndexMap } = normalizeAskAiSources(
+          collectedChunks,
+          normalizeOptions,
+        )
+        renderSources(sourcesEl, partialSources)
+        renderAnswerParagraphs(
+          answerEl,
+          sanitizeAskAnswerText(rawAnswer),
+          citationIndexMap,
+          config.citeLabelTemplate,
+          highlightSourceRow,
+        )
+      }
+      if (event.done) {
+        finished = true
+      }
+    }
+
+    const processLine = (line: string) => {
+      if (line === '') {
+        flushEvent()
+        return
+      }
+      if (line.startsWith('data:')) {
+        const value = line.slice(5)
+        eventDataLines.push(value.startsWith(' ') ? value.slice(1) : value)
+      }
+    }
+
     try {
       while (true) {
-        const { value, done } = await reader.read()
+        const { value, done } = await raceWithAbort(reader.read(), requestSignal)
         if (disposed || seq !== requestSeq) {
           await reader.cancel().catch(() => undefined)
           return
         }
         if (done) {
+          lineBuffer += decoder.decode()
+          if (lineBuffer.length > 0) {
+            processLine(lineBuffer.replace(/\r$/, ''))
+            lineBuffer = ''
+          }
+          flushEvent()
           break
         }
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split(/\r?\n/)
-        buffer = lines.pop() ?? ''
+        lineBuffer += decoder.decode(value, { stream: true })
+        const lines = lineBuffer.split(/\r?\n/)
+        lineBuffer = lines.pop() ?? ''
 
         for (const line of lines) {
-          if (!line.startsWith('data:')) {
-            continue
-          }
-          const event = parseAskAiSseEventData(line.slice(5))
-          if (event.chunks) {
-            collectedChunks.push(...event.chunks)
-          }
-          if (event.deltaText) {
-            rawAnswer += event.deltaText
-            loadingEl.hidden = true
-            const partialSources = normalizeAiSearchResults(collectedChunks, normalizeOptions)
-            renderSources(sourcesEl, partialSources)
-            renderAnswerParagraphs(
-              answerEl,
-              sanitizeAskAnswerText(rawAnswer),
-              partialSources.length,
-              config.citeLabelTemplate,
-              highlightSourceRow,
-            )
-          }
-          if (event.done) {
+          processLine(line)
+          if (finished) {
             break
           }
+        }
+        if (finished) {
+          break
         }
       }
 
       if (disposed || seq !== requestSeq) {
         return
       }
-      const finalSources = normalizeAiSearchResults(collectedChunks, normalizeOptions)
-      renderFinalAnswer(sanitizeAskAnswerText(rawAnswer), finalSources)
+      const { sources: finalSources, citationIndexMap } = normalizeAskAiSources(
+        collectedChunks,
+        normalizeOptions,
+      )
+      renderFinalAnswer(sanitizeAskAnswerText(rawAnswer), finalSources, citationIndexMap)
+    }
+    catch (error) {
+      await reader.cancel().catch(() => undefined)
+      throw error
     }
     finally {
       reader.releaseLock()
@@ -336,7 +384,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
 
     lastQuestion = question
     input.value = ''
-    abortFetch()
+    abortActiveRequest()
     const seq = ++requestSeq
 
     questionEl.textContent = question
@@ -348,27 +396,35 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     showView('answer')
     syncComposerDisabled(true)
 
+    // Each request owns its own AbortController + timeout covering headers AND
+    // full JSON body / SSE stream completion; cleared only in this request's finally.
     const controller = new AbortController()
-    fetchController = controller
-    const timeoutMs = Math.max(1000, config.timeoutMs || DEFAULT_ASK_AI_TIMEOUT_MS)
-    timeoutId = window.setTimeout(() => {
+    const timeoutMs = Math.max(MIN_ASK_AI_TIMEOUT_MS, config.timeoutMs || DEFAULT_ASK_AI_TIMEOUT_MS)
+    const localTimerId = window.setTimeout(() => {
       controller.abort()
     }, timeoutMs)
 
-    try {
-      const response = await fetch(`${config.endpoint}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: question }],
-        }),
-        signal: controller.signal,
-      })
+    const cancelThisRequest = () => {
+      window.clearTimeout(localTimerId)
+      controller.abort()
+    }
+    cancelActiveRequest = cancelThisRequest
 
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId)
-        timeoutId = null
-      }
+    try {
+      // Request SSE streaming (`stream: true`) for Cloudflare AI Search `/chat/completions`,
+      // while transparently handling both `text/event-stream` and plain JSON responses.
+      const response = await raceWithAbort(
+        fetch(`${config.endpoint}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            messages: [{ role: 'user', content: question }],
+            stream: true,
+          }),
+          signal: controller.signal,
+        }),
+        controller.signal,
+      )
 
       if (disposed || seq !== requestSeq) {
         return
@@ -386,11 +442,11 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
 
       const contentType = response.headers.get('content-type') ?? ''
       if (contentType.includes('text/event-stream') && response.body) {
-        await consumeSseStream(response, seq)
+        await consumeSseStream(response, seq, controller.signal)
         return
       }
 
-      const payload = await response.json() as unknown
+      const payload = await raceWithAbort(response.json() as Promise<unknown>, controller.signal)
       if (disposed || seq !== requestSeq) {
         return
       }
@@ -402,15 +458,17 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
         basePath: config.basePath,
         maxResults: config.maxResults || DEFAULT_AI_SEARCH_MAX_RESULTS,
       })
-      renderFinalAnswer(parsed.answer, parsed.sources)
+      renderFinalAnswer(parsed.answer, parsed.sources, parsed.citationIndexMap)
     }
     catch {
-      if (timeoutId !== null) {
-        window.clearTimeout(timeoutId)
-        timeoutId = null
-      }
       if (!disposed && seq === requestSeq) {
         showFallbackCard('error')
+      }
+    }
+    finally {
+      window.clearTimeout(localTimerId)
+      if (cancelActiveRequest === cancelThisRequest) {
+        cancelActiveRequest = null
       }
     }
   }
@@ -429,7 +487,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
 
   resetBtn.addEventListener('click', () => {
     requestSeq++
-    abortFetch()
+    abortActiveRequest()
     isRateLimited = false
     showView('empty')
     syncComposerDisabled(false)
@@ -495,7 +553,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     }
     disposed = true
     requestSeq++
-    abortFetch()
+    abortActiveRequest()
     listenerController.abort()
   }
 
