@@ -983,5 +983,82 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await page.keyboard.press('PageUp')
     await page.waitForTimeout(80)
     expect(await page.evaluate(() => window.scrollY), 'PageUp in input from non-zero scrollY keeps background fixed').toBe(scrolledStart)
+
+    // R5-F1: From non-zero scrollY (300), Home/End & Shift+Home/Shift+End move caret/selection without scrolling background
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#ask-ai-panel')).toBeHidden()
+    await page.evaluate(() => window.scrollTo(0, 300))
+    expect(await page.evaluate(() => window.scrollY)).toBe(300)
+
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+    await expect(page.locator('#ask-ai-input')).toBeFocused()
+
+    await page.locator('#ask-ai-input').fill('')
+    await page.keyboard.type('hello world')
+    await expect(page.locator('#ask-ai-input')).toHaveValue('hello world')
+
+    const setInputCaret = async (offset: number) => {
+      await page.evaluate((pos) => {
+        const el = document.getElementById('ask-ai-input') as HTMLInputElement
+        el.focus()
+        el.setSelectionRange(pos, pos)
+      }, offset)
+    }
+    const readInputState = async () => page.evaluate(() => {
+      const el = document.getElementById('ask-ai-input') as HTMLInputElement
+      return {
+        scrollY: window.scrollY,
+        selectionStart: el.selectionStart,
+        selectionEnd: el.selectionEnd,
+      }
+    })
+
+    // 1. Plain Home from offset 5 -> caret at 0, scrollY === 300
+    await setInputCaret(5)
+    await page.keyboard.press('Home')
+    await page.waitForTimeout(60)
+    expect(await readInputState(), 'Home in input moves caret to 0 and keeps scrollY === 300').toEqual({
+      scrollY: 300,
+      selectionStart: 0,
+      selectionEnd: 0,
+    })
+
+    // 2. Plain End -> caret at 11, scrollY === 300
+    await page.keyboard.press('End')
+    await page.waitForTimeout(60)
+    expect(await readInputState(), 'End in input moves caret to 11 and keeps scrollY === 300').toEqual({
+      scrollY: 300,
+      selectionStart: 11,
+      selectionEnd: 11,
+    })
+
+    // 3a. Shift+Home from offset 5 -> selection [0, 5], scrollY === 300
+    await setInputCaret(5)
+    await page.keyboard.press('Shift+Home')
+    await page.waitForTimeout(60)
+    expect(await readInputState(), 'Shift+Home in input selects [0, 5] and keeps scrollY === 300').toEqual({
+      scrollY: 300,
+      selectionStart: 0,
+      selectionEnd: 5,
+    })
+
+    // 3b. Shift+End from offset 5 -> selection [5, 11], scrollY === 300
+    await setInputCaret(5)
+    await page.keyboard.press('Shift+End')
+    await page.waitForTimeout(60)
+    expect(await readInputState(), 'Shift+End in input selects [5, 11] and keeps scrollY === 300').toEqual({
+      scrollY: 300,
+      selectionStart: 5,
+      selectionEnd: 11,
+    })
+
+    // 4. R5-N1: Focus close button and press Shift+Space -> closes sheet and keeps scrollY === 300
+    await page.locator('#ask-ai-close').focus()
+    await expect(page.locator('#ask-ai-close')).toBeFocused()
+    await page.keyboard.press('Shift+Space')
+    await expect(page.locator('#ask-ai-panel')).toBeHidden()
+    await expect(page.locator('#ask-ai-root')).toHaveAttribute('data-open', 'false')
+    expect(await page.evaluate(() => window.scrollY), 'Shift+Space on close button closes sheet and keeps scrollY === 300').toBe(300)
   })
 })

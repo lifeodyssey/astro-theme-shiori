@@ -201,6 +201,8 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     'ArrowDown',
   ])
   const PAGE_SCROLL_KEYS = new Set(['PageUp', 'PageDown'])
+  const HOME_END_KEYS = new Set(['Home', 'End'])
+  const DOCUMENT_SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End'])
   const SPACE_ACTIVATED_CONTROL_SELECTOR = [
     'button',
     'summary',
@@ -258,6 +260,32 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     return 1
   }
 
+  const applySingleLineHomeEnd = (target: HTMLInputElement, key: string, shiftKey: boolean) => {
+    if (typeof target.setSelectionRange !== 'function') {
+      return
+    }
+    const len = target.value.length
+    try {
+      if (!shiftKey) {
+        const pos = key === 'Home' ? 0 : len
+        target.setSelectionRange(pos, pos)
+        return
+      }
+      const anchor = target.selectionDirection === 'backward'
+        ? (target.selectionEnd ?? 0)
+        : (target.selectionStart ?? 0)
+      if (key === 'Home') {
+        target.setSelectionRange(0, anchor, 'backward')
+      }
+      else {
+        target.setSelectionRange(anchor, len, 'forward')
+      }
+    }
+    catch {
+      // Non-selectable input types (e.g. number/date) throw InvalidStateError on setSelectionRange
+    }
+  }
+
   const detachScrollGuard = () => {
     scrollGuardController?.abort()
     scrollGuardController = null
@@ -303,25 +331,31 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       const direction = getKeyScrollDirection(event)
       const isSpaceKey = event.key === ' ' || event.key === 'Spacebar'
 
-      // Preserve native Space activation on buttons/checkboxes/switches/summary
-      if (isSpaceKey && !event.shiftKey && target?.closest(SPACE_ACTIVATED_CONTROL_SELECTOR)) {
+      // Preserve native Space / Shift+Space activation on buttons/checkboxes/switches/summary
+      if (isSpaceKey && target?.closest(SPACE_ACTIVATED_CONTROL_SELECTOR)) {
         return
       }
 
-      // Single-line text inputs: keep typing & caret keys, but block PageUp/PageDown
-      // which single-line <input> does not consume and Chromium bubbles to page scroll.
+      // Single-line text inputs: keep typing & caret keys; handle Home/End explicitly
+      // so macOS Chromium cannot scroll the background document instead of moving the caret,
+      // and block PageUp/PageDown which single-line <input> does not consume.
       if (target instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(target.type.toLowerCase())) {
-        if (!PAGE_SCROLL_KEYS.has(event.key)) {
+        if (HOME_END_KEYS.has(event.key)) {
+          event.preventDefault()
+          applySingleLineHomeEnd(target, event.key, event.shiftKey)
           return
         }
-        event.preventDefault()
+        if (PAGE_SCROLL_KEYS.has(event.key)) {
+          event.preventDefault()
+          return
+        }
         return
       }
 
       // Multi-line textarea / contenteditable: keep typing & caret keys, and allow
-      // PageUp/PageDown only when that editable control can itself scroll in direction.
+      // PageUp/PageDown/Home/End only when that editable control can itself scroll in direction.
       if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) {
-        if (!PAGE_SCROLL_KEYS.has(event.key) || canElementScrollVertically(target, direction)) {
+        if (!DOCUMENT_SCROLL_KEYS.has(event.key) || canElementScrollVertically(target, direction)) {
           return
         }
         event.preventDefault()
