@@ -171,15 +171,10 @@ function naiveTagSupportedLangs(groups: PostGroup[], allLocales: Language[], tag
 
 function naiveCategorySupportedLangs(
   groups: PostGroup[],
-  posts: MockPostEntry[],
   allLocales: Language[],
   getPostCategory: ContentModule['getPostCategory'],
   category: PostCategory,
 ): Language[] {
-  if (category === 'science') {
-    const hasScience = posts.some(p => !p.data.draft && getPostCategory(p as never) === 'science')
-    return hasScience ? [...allLocales] : []
-  }
   return allLocales.filter(locale =>
     groups.some((group) => {
       const post = group.byLang[locale]
@@ -294,7 +289,7 @@ test('pre-indexed taxonomy lookups match naive reference outputs across locales,
   for (const category of systemCategories) {
     assert.deepEqual(
       await mod.getCategorySupportedLangs(category),
-      naiveCategorySupportedLangs(groups, posts, allLocales, mod.getPostCategory, category),
+      naiveCategorySupportedLangs(groups, allLocales, mod.getPostCategory, category),
       `system category "${category}" supportedLangs must match naive implementation`,
     )
   }
@@ -321,7 +316,7 @@ test('pre-indexed taxonomy lookups match naive reference outputs across locales,
 
   // Explicitly verify exact allLocales ordering aligned with generated category routes
   assert.deepEqual(await mod.getCategorySupportedLangs('tech'), ['zh'])
-  assert.deepEqual(await mod.getCategorySupportedLangs('science'), ['zh', 'en', 'ja'])
+  assert.deepEqual(await mod.getCategorySupportedLangs('science'), ['zh', 'en'])
   assert.deepEqual(await mod.getUserCategorySupportedLangs('Engineering'), ['zh'])
   assert.deepEqual(await mod.getUserCategorySupportedLangs('UniversalCat'), ['en'])
   assert.deepEqual(await mod.getUserCategorySupportedLangs('Research'), ['zh', 'en'])
@@ -329,7 +324,65 @@ test('pre-indexed taxonomy lookups match naive reference outputs across locales,
   assert.deepEqual(await mod.getUserCategorySupportedLangs('DraftCat'), [])
 })
 
-test('science category preserves dev vs production draft behavior without calling render()', async () => {
+test('localized listing getters only return posts that have a detail route in that locale', async () => {
+  const posts: MockPostEntry[] = [
+    makePost('zh-only-science.zh', {
+      lang: 'zh',
+      published: '2026-01-01T00:00:00Z',
+      tags: ['ocean color'],
+      categories: ['Oceanography'],
+    }),
+    makePost('en-science.en', {
+      lang: 'en',
+      published: '2026-02-01T00:00:00Z',
+      tags: ['remote sensing'],
+      categories: ['Oceanography'],
+    }),
+    makePost('ja-tech.ja', {
+      lang: 'ja',
+      published: '2026-03-01T00:00:00Z',
+      tags: ['typescript'],
+    }),
+  ]
+
+  const { mod } = await loadContentModule(posts, { allLocales: ['zh', 'en', 'ja'], dev: false })
+  const groups = await mod.getPostGroups()
+
+  for (const lang of ['zh', 'en', 'ja'] as const) {
+    const listings = {
+      'posts': await mod.getPosts(lang),
+      'science category': await mod.getPostsByCategory('science', lang),
+      'tag': await mod.getPostsByTag('ocean color', lang),
+      'user category': await mod.getPostsByUserCategory('Oceanography', lang),
+    }
+    for (const [label, list] of Object.entries(listings)) {
+      for (const post of list) {
+        const hasDetailRoute = groups.some(group => group.byLang[lang]?.id === post.id)
+        assert.ok(
+          hasDetailRoute,
+          `${label} listing for "${lang}" must not contain "${post.id}" (no ${lang} detail route)`,
+        )
+      }
+    }
+  }
+
+  assert.deepEqual(
+    (await mod.getPostsByCategory('science', 'zh')).map(p => p.id),
+    ['zh-only-science.zh'],
+  )
+  assert.deepEqual(
+    (await mod.getPostsByCategory('science', 'en')).map(p => p.id),
+    ['en-science.en'],
+  )
+  assert.deepEqual(await mod.getPostsByCategory('science', 'ja'), [])
+
+  // Supported langs reflect locales that actually have science posts (ja has none)
+  assert.deepEqual(await mod.getCategorySupportedLangs('science'), ['zh', 'en'])
+  const jaCounts = await mod.getCategoriesWithCounts('ja')
+  assert.equal(jaCounts.find(c => c.name === 'science')?.count, 0)
+})
+
+test('science category is locale-scoped and excludes drafts without calling render()', async () => {
   const posts: MockPostEntry[] = [
     makePost('sci-published-old', {
       lang: 'zh',
@@ -359,41 +412,27 @@ test('science category preserves dev vs production draft behavior without callin
     }),
   ]
 
-  // Production mode: draft excluded, single getCollection('posts') call, zero render() calls
-  {
-    const { mod, harness } = await loadContentModule(posts, { dev: false })
+  for (const dev of [false, true]) {
+    const { mod, harness } = await loadContentModule(posts, { dev })
     const zhSci = await mod.getPostsByCategory('science', 'zh')
     const enSci = await mod.getPostsByCategory('science', 'en')
     const jaSci = await mod.getPostsByCategory('science', 'ja')
     const defaultSci = await mod.getPostsByCategory('science')
 
-    assert.deepEqual(zhSci.map(p => p.id), ['sci-published-new', 'sci-published-old'])
-    assert.strictEqual(enSci, zhSci, 'science posts should return the same cached array across locales')
-    assert.strictEqual(jaSci, zhSci)
-    assert.strictEqual(defaultSci, zhSci)
+    assert.deepEqual(zhSci.map(p => p.id), ['sci-published-old'])
+    assert.deepEqual(enSci.map(p => p.id), ['sci-published-new'])
+    assert.deepEqual(jaSci.map(p => p.id), [])
+    assert.deepEqual(defaultSci.map(p => p.id), ['sci-published-old'])
     assert.equal(harness.getCollectionCalls, 1)
     assert.deepEqual(
       harness.renderCalls,
       [],
       'addMetaToPost should compute reading time from body without calling render()',
     )
-    assert.ok(zhSci.every(p => p.remarkPluginFrontmatter.minutes >= 1))
-  }
+    assert.ok([...zhSci, ...enSci].every(p => p.remarkPluginFrontmatter.minutes >= 1))
 
-  // Development mode: draft science post included, still cached across locales and zero render() calls
-  {
-    const { mod, harness } = await loadContentModule(posts, { dev: true })
-    const zhSci = await mod.getPostsByCategory('science', 'zh')
-    const enSci = await mod.getPostsByCategory('science', 'en')
-
-    assert.deepEqual(zhSci.map(p => p.id), ['sci-draft', 'sci-published-new', 'sci-published-old'])
-    assert.strictEqual(enSci, zhSci)
-    assert.equal(harness.getCollectionCalls, 1)
-    assert.deepEqual(harness.renderCalls, [])
-    assert.ok(zhSci.every(p => p.remarkPluginFrontmatter.minutes >= 1))
-
-    // Published-only taxonomy helpers still exclude drafts in dev mode (science shows across all locales when any published science post exists)
-    assert.deepEqual(await mod.getCategorySupportedLangs('science'), ['zh', 'en', 'ja'])
+    // Draft-only locale (ja) has no science route/supported lang; draft tags stay hidden.
+    assert.deepEqual(await mod.getCategorySupportedLangs('science'), ['zh', 'en'])
     assert.deepEqual(await mod.getTagSupportedLangs('climate'), [])
   }
 })
