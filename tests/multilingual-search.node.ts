@@ -497,3 +497,87 @@ test('formatCollapsedPagefindMessage preserves localized phrasing for full loads
   )
   assert.ok(partialEn.includes('4') && !partialEn.includes('7') && !partialEn.includes('5'))
 })
+
+test('R2-F1: formatCollapsedPagefindMessage keeps numeric and placeholder queries verbatim when query equals or intersects raw count', () => {
+  const full5of7 = {
+    visibleWinnerCount: 5,
+    hiddenDuplicateCount: 2,
+    hasLoadMoreButton: false,
+    hasLoadingItems: false,
+  }
+
+  // query === rawCount ("7" with 7 raw -> 5 collapsed)
+  assert.equal(
+    formatCollapsedPagefindMessage('找到 7 个 7 的相关结果', '7', full5of7, 'zh'),
+    '找到 5 个 7 的相关结果',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('找到 7 個 7 的相關結果', '7', full5of7, 'zh-tw'),
+    '找到 5 個 7 的相關結果',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('7 results for 7', '7', full5of7, 'en'),
+    '5 results for 7',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('7の7件の検索結果', '7', full5of7, 'ja'),
+    '7の5件の検索結果',
+  )
+
+  // query is a substring of rawCount ("7" / "1" with 17 raw -> 5 collapsed)
+  const full5of17 = {
+    visibleWinnerCount: 5,
+    hiddenDuplicateCount: 12,
+    hasLoadMoreButton: false,
+    hasLoadingItems: false,
+  }
+  assert.equal(
+    formatCollapsedPagefindMessage('找到 17 个 7 的相关结果', '7', full5of17, 'zh'),
+    '找到 5 个 7 的相关结果',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('找到 17 个 1 的相关结果', '1', full5of17, 'zh'),
+    '找到 5 个 1 的相关结果',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('17 results for 7', '7', full5of17, 'en'),
+    '5 results for 7',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('17 results for 1', '1', full5of17, 'en'),
+    '5 results for 1',
+  )
+
+  // visibleWinnerCount === 1 uses singular template in English
+  assert.equal(
+    formatCollapsedPagefindMessage(
+      '7 results for 7',
+      '7',
+      { visibleWinnerCount: 1, hiddenDuplicateCount: 6, hasLoadMoreButton: false, hasLoadingItems: false },
+      'en',
+    ),
+    '1 result for 7',
+  )
+
+  // Literal placeholder queries never get double-replaced
+  assert.equal(
+    formatCollapsedPagefindMessage('7 results for [COUNT]', '[COUNT]', full5of7, 'en'),
+    '5 results for [COUNT]',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('找到 7 个 [COUNT] 的相关结果', '[COUNT]', full5of7, 'zh'),
+    '找到 5 个 [COUNT] 的相关结果',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage('7 results for [SEARCH_TERM]', '[SEARCH_TERM]', full5of7, 'en'),
+    '5 results for [SEARCH_TERM]',
+  )
+
+  // Configured custom translations override is respected via single-pass replacement
+  assert.equal(
+    formatCollapsedPagefindMessage('7 hits on 7', '7', full5of7, 'en', {
+      many_results: '[COUNT] hits on [SEARCH_TERM]',
+    }),
+    '5 hits on 7',
+  )
+})

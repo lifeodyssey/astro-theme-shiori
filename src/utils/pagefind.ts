@@ -5,6 +5,14 @@ export interface PagefindInputOptions {
   placeholder?: string
 }
 
+export interface PagefindTranslations {
+  one_result?: string
+  many_results?: string
+  total_one_result?: string
+  total_many_results?: string
+  [key: string]: string | undefined
+}
+
 export interface MountPagefindOptions extends PagefindInputOptions {
   element: string
   showImages?: boolean
@@ -13,6 +21,7 @@ export interface MountPagefindOptions extends PagefindInputOptions {
   defaultLocale?: string
   moreLocales?: readonly string[]
   basePath?: string
+  translations?: PagefindTranslations
 }
 
 type PagefindWindow = Window & {
@@ -20,6 +29,7 @@ type PagefindWindow = Window & {
     element: string
     showImages: boolean
     showSubResults: boolean
+    translations?: PagefindTranslations
   }) => unknown
 }
 
@@ -250,48 +260,145 @@ function formatLocalizedNumber(value: number, lang: string): string {
   }
 }
 
-function replaceCountOutsideQuery(
+interface ResultMessageTemplates {
+  one_result: string
+  many_results: string
+  total_one_result: string
+  total_many_results: string
+}
+
+// Exact Pagefind 1.5.2 templates for all theme-supported locales so collapsed
+// counts use single-pass placeholder interpolation instead of guessing field
+// positions inside an already-interpolated string.
+const PAGEFIND_RESULT_TEMPLATES: Record<string, ResultMessageTemplates> = {
+  'de': {
+    one_result: '[COUNT] Ergebnis für [SEARCH_TERM]',
+    many_results: '[COUNT] Ergebnisse für [SEARCH_TERM]',
+    total_one_result: '[COUNT] Ergebnis',
+    total_many_results: '[COUNT] Ergebnisse',
+  },
+  'en': {
+    one_result: '[COUNT] result for [SEARCH_TERM]',
+    many_results: '[COUNT] results for [SEARCH_TERM]',
+    total_one_result: '[COUNT] result',
+    total_many_results: '[COUNT] results',
+  },
+  'es': {
+    one_result: '[COUNT] resultado encontrado para [SEARCH_TERM]',
+    many_results: '[COUNT] resultados encontrados para [SEARCH_TERM]',
+    total_one_result: '[COUNT] resultado',
+    total_many_results: '[COUNT] resultados',
+  },
+  'fr': {
+    one_result: '[COUNT] résultat pour [SEARCH_TERM]',
+    many_results: '[COUNT] résultats pour [SEARCH_TERM]',
+    total_one_result: '[COUNT] résultat',
+    total_many_results: '[COUNT] résultats',
+  },
+  'ja': {
+    one_result: '[SEARCH_TERM]の[COUNT]件の検索結果',
+    many_results: '[SEARCH_TERM]の[COUNT]件の検索結果',
+    total_one_result: '[COUNT]件の結果',
+    total_many_results: '[COUNT]件の結果',
+  },
+  'ko': {
+    one_result: '[SEARCH_TERM]에 대한 결과 [COUNT]건',
+    many_results: '[SEARCH_TERM]에 대한 결과 [COUNT]건',
+    total_one_result: '결과 [COUNT]건',
+    total_many_results: '결과 [COUNT]건',
+  },
+  'pl': {
+    one_result: '[COUNT] wynik dla [SEARCH_TERM]',
+    many_results: '[COUNT] wyników dla [SEARCH_TERM]',
+    total_one_result: '[COUNT] wynik',
+    total_many_results: '[COUNT] wyników',
+  },
+  'pt': {
+    one_result: '[COUNT] resultado encontrado para [SEARCH_TERM]',
+    many_results: '[COUNT] resultados encontrados para [SEARCH_TERM]',
+    total_one_result: '[COUNT] resultado',
+    total_many_results: '[COUNT] resultados',
+  },
+  'ru': {
+    one_result: '[COUNT] результат по запросу: [SEARCH_TERM]',
+    many_results: '[COUNT] результатов по запросу: [SEARCH_TERM]',
+    total_one_result: '[COUNT] результат',
+    total_many_results: '[COUNT] результатов',
+  },
+  'zh': {
+    one_result: '找到 [COUNT] 个 [SEARCH_TERM] 的相关结果',
+    many_results: '找到 [COUNT] 个 [SEARCH_TERM] 的相关结果',
+    total_one_result: '[COUNT] 个结果',
+    total_many_results: '[COUNT] 个结果',
+  },
+  'zh-cn': {
+    one_result: '找到 [COUNT] 个 [SEARCH_TERM] 的相关结果',
+    many_results: '找到 [COUNT] 个 [SEARCH_TERM] 的相关结果',
+    total_one_result: '[COUNT] 个结果',
+    total_many_results: '[COUNT] 个结果',
+  },
+  'zh-tw': {
+    one_result: '找到 [COUNT] 個 [SEARCH_TERM] 的相關結果',
+    many_results: '找到 [COUNT] 個 [SEARCH_TERM] 的相關結果',
+    total_one_result: '[COUNT] 個結果',
+    total_many_results: '[COUNT] 個結果',
+  },
+  'zh-hk': {
+    one_result: '找到 [COUNT] 個 [SEARCH_TERM] 的相關結果',
+    many_results: '找到 [COUNT] 個 [SEARCH_TERM] 的相關結果',
+    total_one_result: '[COUNT] 個結果',
+    total_many_results: '[COUNT] 個結果',
+  },
+}
+
+function resolveResultTemplates(
+  currentLang: string,
+  translations?: PagefindTranslations,
+): Partial<ResultMessageTemplates> | null {
+  const lower = currentLang.trim().toLowerCase()
+  const primary = lower.split('-')[0] ?? ''
+  const builtIn = PAGEFIND_RESULT_TEMPLATES[lower] ?? PAGEFIND_RESULT_TEMPLATES[primary]
+  if (!builtIn && !translations) {
+    return null
+  }
+  return {
+    ...(builtIn ?? {}),
+    ...(translations?.one_result ? { one_result: translations.one_result } : {}),
+    ...(translations?.many_results ? { many_results: translations.many_results } : {}),
+    ...(translations?.total_one_result ? { total_one_result: translations.total_one_result } : {}),
+    ...(translations?.total_many_results ? { total_many_results: translations.total_many_results } : {}),
+  }
+}
+
+function interpolateResultTemplate(
+  template: string,
+  countText: string,
+  query: string,
+): string {
+  return template.replace(/\[COUNT\]|\[SEARCH_TERM\]/g, (token) => {
+    return token === '[COUNT]' ? countText : query
+  })
+}
+
+function replaceCountInUnknownLocale(
   rawMessage: string,
   query: string,
   count: number,
+  rawCount: number,
   currentLang: string,
 ): string | null {
+  // Never guess count vs query positions in an unknown third-party template
+  // when the query contains digits (avoiding R2-F1 numeric-query ambiguity).
+  if (/\d/.test(query)) {
+    return null
+  }
+  const rawCountText = formatLocalizedNumber(rawCount, currentLang)
   const countText = formatLocalizedNumber(count, currentLang)
-  const isEnglish = currentLang.toLowerCase().startsWith('en')
-  const countRegex = /\d[\d,.\u00A0\u202F]*/
-
-  const applyReplacement = (segment: string): { text: string, replaced: boolean } => {
-    const match = countRegex.exec(segment)
-    if (!match) {
-      return { text: segment, replaced: false }
-    }
-    let updated = `${segment.slice(0, match.index)}${countText}${segment.slice(match.index + match[0].length)}`
-    if (isEnglish && count === 1) {
-      updated = updated.replace(/\bresults\b/, 'result')
-    }
-    return { text: updated, replaced: true }
+  const firstIdx = rawMessage.indexOf(rawCountText)
+  if (firstIdx >= 0 && !rawMessage.includes(rawCountText, firstIdx + rawCountText.length)) {
+    return `${rawMessage.slice(0, firstIdx)}${countText}${rawMessage.slice(firstIdx + rawCountText.length)}`
   }
-
-  const trimmedQuery = query.trim()
-  if (trimmedQuery) {
-    const queryIndex = rawMessage.indexOf(trimmedQuery)
-    if (queryIndex >= 0) {
-      const before = rawMessage.slice(0, queryIndex)
-      const after = rawMessage.slice(queryIndex + trimmedQuery.length)
-      const beforeResult = applyReplacement(before)
-      if (beforeResult.replaced) {
-        return `${beforeResult.text}${trimmedQuery}${after}`
-      }
-      const afterResult = applyReplacement(after)
-      if (afterResult.replaced) {
-        return `${before}${trimmedQuery}${afterResult.text}`
-      }
-      return null
-    }
-  }
-
-  const whole = applyReplacement(rawMessage)
-  return whole.replaced ? whole.text : null
+  return null
 }
 
 function formatPartialCollapsedMessage(
@@ -324,41 +431,12 @@ function formatPartialCollapsedMessage(
     : `Showing ${countText} unique ${noun} (more available)`
 }
 
-function formatFallbackExactMessage(
-  visibleCount: number,
-  query: string,
-  currentLang: string,
-): string {
-  const countText = formatLocalizedNumber(visibleCount, currentLang)
-  const lower = currentLang.trim().toLowerCase()
-  const trimmedQuery = query.trim()
-
-  if (lower === 'zh-tw' || lower === 'zh-hk') {
-    return trimmedQuery
-      ? `找到 ${countText} 個 ${trimmedQuery} 的相關結果`
-      : `找到 ${countText} 個相關結果`
-  }
-  if (lower === 'zh' || lower.startsWith('zh-')) {
-    return trimmedQuery
-      ? `找到 ${countText} 个 ${trimmedQuery} 的相关结果`
-      : `找到 ${countText} 个相关结果`
-  }
-  if (lower === 'ja' || lower.startsWith('ja-')) {
-    return trimmedQuery
-      ? `${trimmedQuery}の${countText}件の検索結果`
-      : `${countText}件の検索結果`
-  }
-  const noun = visibleCount === 1 ? 'result' : 'results'
-  return trimmedQuery
-    ? `${countText} ${noun} for ${trimmedQuery}`
-    : `${countText} ${noun}`
-}
-
 export function formatCollapsedPagefindMessage(
   rawMessage: string,
   query: string,
   summary: PagefindReconcileSummary,
   currentLang: string,
+  translations?: PagefindTranslations,
 ): string {
   if (summary.hiddenDuplicateCount <= 0) {
     return rawMessage
@@ -366,8 +444,30 @@ export function formatCollapsedPagefindMessage(
   if (summary.hasLoadMoreButton) {
     return formatPartialCollapsedMessage(summary.visibleWinnerCount, query, currentLang)
   }
-  const replaced = replaceCountOutsideQuery(rawMessage, query, summary.visibleWinnerCount, currentLang)
-  return replaced ?? formatFallbackExactMessage(summary.visibleWinnerCount, query, currentLang)
+
+  const trimmedQuery = query.trim()
+  const countText = formatLocalizedNumber(summary.visibleWinnerCount, currentLang)
+  const isSingle = summary.visibleWinnerCount === 1
+  const templates = resolveResultTemplates(currentLang, translations)
+  const template = trimmedQuery
+    ? (isSingle ? templates?.one_result : templates?.many_results)
+    : (isSingle ? templates?.total_one_result : templates?.total_many_results)
+
+  if (template) {
+    return interpolateResultTemplate(template, countText, trimmedQuery)
+  }
+
+  const rawCount = summary.visibleWinnerCount + summary.hiddenDuplicateCount
+  const adjusted = replaceCountInUnknownLocale(rawMessage, trimmedQuery, summary.visibleWinnerCount, rawCount, currentLang)
+  if (adjusted) {
+    return adjusted
+  }
+
+  const fallback = PAGEFIND_RESULT_TEMPLATES.en
+  const fallbackTemplate = trimmedQuery
+    ? (isSingle ? fallback.one_result : fallback.many_results)
+    : (isSingle ? fallback.total_one_result : fallback.total_many_results)
+  return interpolateResultTemplate(fallbackTemplate, countText, trimmedQuery)
 }
 
 function setMessageTextPreservingNode(messageEl: Element, text: string): boolean {
@@ -421,7 +521,7 @@ function syncPagefindMessage(
 
   const query = container.querySelector<HTMLInputElement>('.pagefind-ui__search-input')?.value.trim() ?? ''
   const currentLang = resolvePagefindCurrentLang(options)
-  const target = formatCollapsedPagefindMessage(state.lastRawMessage, query, summary, currentLang)
+  const target = formatCollapsedPagefindMessage(state.lastRawMessage, query, summary, currentLang, options.translations)
   if (!target) {
     return false
   }
@@ -796,6 +896,7 @@ export function mountPagefindUI(
     element: options.element,
     showImages: options.showImages ?? false,
     showSubResults: options.showSubResults ?? true,
+    ...(options.translations ? { translations: options.translations } : {}),
   })
 
   applyPagefindInputAttributes(container, options)

@@ -660,4 +660,89 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
       await paginatedPage.close()
     }
   })
+
+  test('R2-F1: real Pagefind Svelte UI keeps numeric query "7" intact when 7 raw items collapse to 5 across zh and en', async ({ page }) => {
+    const mockNumericPagefindModule = `
+      const ITEMS = [
+        { id: 'r1', score: 100, url: '/posts/a', title: 'A zh', excerpt: 'Article 7 A zh.' },
+        { id: 'r2', score: 99, url: '/en/posts/b', title: 'B en', excerpt: 'Article 7 B en.' },
+        { id: 'r3', score: 98, url: '/posts/c', title: 'C zh', excerpt: 'Article 7 C zh.' },
+        { id: 'r4', score: 97, url: '/posts/b', title: 'B zh', excerpt: 'Article 7 B zh.' },
+        { id: 'r5', score: 96, url: '/en/posts/d', title: 'D en', excerpt: 'Article 7 D en.' },
+        { id: 'r6', score: 95, url: '/posts/e', title: 'E zh', excerpt: 'Article 7 E zh.' },
+        { id: 'r7', score: 94, url: '/posts/d', title: 'D zh', excerpt: 'Article 7 D zh.' },
+      ];
+      export async function options() {}
+      export async function init() {}
+      export async function destroy() {}
+      export async function filters() { return {}; }
+      export async function preload() {}
+      export async function mergeIndex() {}
+      export async function search(term) {
+        const list = String(term || '').trim() === '7' ? ITEMS : [];
+        return {
+          results: list.map(item => ({
+            id: item.id,
+            score: item.score,
+            data: async () => ({
+              url: item.url,
+              excerpt: item.excerpt,
+              meta: { title: item.title },
+              sub_results: [],
+            }),
+          })),
+          filters: {},
+          totalFilters: {},
+          timings: [],
+          unfilteredResultCount: list.length,
+        };
+      }
+      export async function debouncedSearch(term) {
+        return search(term);
+      }
+    `
+
+    const cases = [
+      { path: '/', expectedMessage: '找到 5 个 7 的相关结果' },
+      { path: '/en', expectedMessage: '5 results for 7' },
+    ] as const
+
+    for (const { path, expectedMessage } of cases) {
+      const testPage = await page.context().newPage()
+      try {
+        await testPage.setViewportSize({ width: 1440, height: 900 })
+        await testPage.route('**/pagefind/pagefind.js*', route =>
+          route.fulfill({
+            status: 200,
+            contentType: 'application/javascript; charset=utf-8',
+            body: mockNumericPagefindModule,
+          }))
+
+        await testPage.goto(`${BASE_URL}${path}`, { waitUntil: 'networkidle' })
+        await testPage.locator('#search-button').click()
+
+        const modal = testPage.locator('#search-modal')
+        const input = modal.locator('.pagefind-ui__search-input')
+        const visibleRows = modal.locator('.pagefind-ui__results .pagefind-ui__result:not([hidden])')
+        const message = modal.locator('.pagefind-ui__message')
+        const status = modal.locator('[data-pagefind-status]')
+        const loadMore = modal.locator('.pagefind-ui__button')
+
+        await expect(input).toBeVisible()
+        await input.fill('7')
+        await expect(visibleRows).toHaveCount(4, { timeout: 5000 })
+        await expect(loadMore).toBeVisible()
+
+        await loadMore.click()
+        await expect(loadMore).toHaveCount(0, { timeout: 5000 })
+        await expect(visibleRows).toHaveCount(5, { timeout: 5000 })
+
+        await expect(message).toHaveText(expectedMessage, { timeout: 3000 })
+        await expect(status).toHaveText(expectedMessage, { timeout: 3000 })
+      }
+      finally {
+        await testPage.close()
+      }
+    }
+  })
 })
