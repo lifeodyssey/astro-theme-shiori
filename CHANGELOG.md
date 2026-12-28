@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1 - 2026-12-28
+
+### Features & Bug Fixes
+
+- **Multilingual search same-slug collapsing, query-script selection & pure-relevance ranking** (#110):
+  - Unified canonical-slug deduplication (`parseCanonicalSearchUrl` / `collapseAndRankSearchResults`) and pure relevance ranking (no Soft Boost; exact-tie tie-break only for `currentLang`) across both Cloudflare AI Search and Pagefind fallback.
+  - Added query-script variant preference (Latin tech queries stay in the current locale; Japanese Hiragana/Katakana including halfwidth `\uFF66-\uFF9F` routes to `ja`; CJK Hanzi without kana on non-Chinese pages routes to the configured Chinese locale) and muted cross-language badges rendered safely via `textContent` only when `displayed.lang !== currentLang`.
+  - Fixed Pagefind 1.5.2 reconciliation edge cases: immutable arrival-rank ordering with idempotent cursor insertion across "Load more" pagination, synchronized collapsed result counts and screen-reader status via structured localized templates with single-pass placeholder interpolation across all theme locales (eliminating numeric query vs. count collisions), and per-segment percent-encoding canonicalization without collapsing `%2F` boundaries.
+  - Kept Ask AI (`askAi`, default-off, `normalizeAskAiSources`) 100% untouched and decoupled, with zero new inline `<script>` tags or `on*=` attributes.
+
 ## 0.4.0 - 2026-12-28
 
 ### Features
