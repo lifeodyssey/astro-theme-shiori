@@ -37,9 +37,58 @@ interface PagefindController {
   statusRegion: HTMLElement
 }
 
+export interface PagefindReconcileSummary {
+  visibleWinnerCount: number
+  hiddenDuplicateCount: number
+  hasLoadMoreButton: boolean
+  hasLoadingItems: boolean
+}
+
+interface PagefindReconcileState {
+  lastQuery: string
+  lastResultsList: HTMLElement | null
+  arrivalRanks: WeakMap<HTMLElement, number>
+  nextArrivalRank: number
+  lastRawMessage: string
+  lastWrittenMessage: string | null
+  lastSummary: PagefindReconcileSummary | null
+}
+
 const mountedControllers = new WeakMap<HTMLElement, PagefindController>()
+const reconcileStates = new WeakMap<HTMLElement, PagefindReconcileState>()
 const activeCleanups = new Set<() => void>()
 let beforeSwapListenerBound = false
+
+function getReconcileState(container: HTMLElement): PagefindReconcileState {
+  let state = reconcileStates.get(container)
+  if (!state) {
+    state = {
+      lastQuery: '',
+      lastResultsList: null,
+      arrivalRanks: new WeakMap<HTMLElement, number>(),
+      nextArrivalRank: 0,
+      lastRawMessage: '',
+      lastWrittenMessage: null,
+      lastSummary: null,
+    }
+    reconcileStates.set(container, state)
+  }
+  return state
+}
+
+function resetReconcileState(
+  state: PagefindReconcileState,
+  query: string,
+  resultsList: HTMLElement | null,
+) {
+  state.lastQuery = query
+  state.lastResultsList = resultsList
+  state.arrivalRanks = new WeakMap<HTMLElement, number>()
+  state.nextArrivalRank = 0
+  state.lastRawMessage = ''
+  state.lastWrittenMessage = null
+  state.lastSummary = null
+}
 
 function cleanupAllPagefindControllers() {
   for (const cleanup of Array.from(activeCleanups)) {
@@ -129,9 +178,9 @@ function nodeTouchesMessage(node: Node | null): boolean {
 function nodeTouchesResults(node: Node | null): boolean {
   return nodeTouchesSelector(
     node,
-    '.pagefind-ui__results, .pagefind-ui__result, .pagefind-ui__result-link',
+    '.pagefind-ui__results, .pagefind-ui__result, .pagefind-ui__result-link, .pagefind-ui__button',
     '.pagefind-ui__results',
-    '.pagefind-ui__results, .pagefind-ui__result',
+    '.pagefind-ui__results, .pagefind-ui__result, .pagefind-ui__button',
   )
 }
 
@@ -192,18 +241,224 @@ function updatePagefindResultBadge(titleEl: Element | null, badgeText: string | 
   titleEl.appendChild(badge)
 }
 
+function formatLocalizedNumber(value: number, lang: string): string {
+  try {
+    return new Intl.NumberFormat(lang || undefined).format(value)
+  }
+  catch {
+    return String(value)
+  }
+}
+
+function replaceCountOutsideQuery(
+  rawMessage: string,
+  query: string,
+  count: number,
+  currentLang: string,
+): string | null {
+  const countText = formatLocalizedNumber(count, currentLang)
+  const isEnglish = currentLang.toLowerCase().startsWith('en')
+  const countRegex = /\d[\d,.\u00A0\u202F]*/
+
+  const applyReplacement = (segment: string): { text: string, replaced: boolean } => {
+    const match = countRegex.exec(segment)
+    if (!match) {
+      return { text: segment, replaced: false }
+    }
+    let updated = `${segment.slice(0, match.index)}${countText}${segment.slice(match.index + match[0].length)}`
+    if (isEnglish && count === 1) {
+      updated = updated.replace(/\bresults\b/, 'result')
+    }
+    return { text: updated, replaced: true }
+  }
+
+  const trimmedQuery = query.trim()
+  if (trimmedQuery) {
+    const queryIndex = rawMessage.indexOf(trimmedQuery)
+    if (queryIndex >= 0) {
+      const before = rawMessage.slice(0, queryIndex)
+      const after = rawMessage.slice(queryIndex + trimmedQuery.length)
+      const beforeResult = applyReplacement(before)
+      if (beforeResult.replaced) {
+        return `${beforeResult.text}${trimmedQuery}${after}`
+      }
+      const afterResult = applyReplacement(after)
+      if (afterResult.replaced) {
+        return `${before}${trimmedQuery}${afterResult.text}`
+      }
+      return null
+    }
+  }
+
+  const whole = applyReplacement(rawMessage)
+  return whole.replaced ? whole.text : null
+}
+
+function formatPartialCollapsedMessage(
+  visibleCount: number,
+  query: string,
+  currentLang: string,
+): string {
+  const countText = formatLocalizedNumber(visibleCount, currentLang)
+  const lower = currentLang.trim().toLowerCase()
+  const trimmedQuery = query.trim()
+
+  if (lower === 'zh-tw' || lower === 'zh-hk') {
+    return trimmedQuery
+      ? `已顯示 ${countText} 個 ${trimmedQuery} 的去重結果（更多待載入）`
+      : `已顯示 ${countText} 個去重結果（更多待載入）`
+  }
+  if (lower === 'zh' || lower.startsWith('zh-')) {
+    return trimmedQuery
+      ? `已显示 ${countText} 个 ${trimmedQuery} 的去重结果（更多待加载）`
+      : `已显示 ${countText} 个去重结果（更多待加载）`
+  }
+  if (lower === 'ja' || lower.startsWith('ja-')) {
+    return trimmedQuery
+      ? `${trimmedQuery}の重複除外済み結果 ${countText} 件を表示中（さらに読み込み可能）`
+      : `重複除外済み結果 ${countText} 件を表示中（さらに読み込み可能）`
+  }
+  const noun = visibleCount === 1 ? 'result' : 'results'
+  return trimmedQuery
+    ? `Showing ${countText} unique ${noun} for ${trimmedQuery} (more available)`
+    : `Showing ${countText} unique ${noun} (more available)`
+}
+
+function formatFallbackExactMessage(
+  visibleCount: number,
+  query: string,
+  currentLang: string,
+): string {
+  const countText = formatLocalizedNumber(visibleCount, currentLang)
+  const lower = currentLang.trim().toLowerCase()
+  const trimmedQuery = query.trim()
+
+  if (lower === 'zh-tw' || lower === 'zh-hk') {
+    return trimmedQuery
+      ? `找到 ${countText} 個 ${trimmedQuery} 的相關結果`
+      : `找到 ${countText} 個相關結果`
+  }
+  if (lower === 'zh' || lower.startsWith('zh-')) {
+    return trimmedQuery
+      ? `找到 ${countText} 个 ${trimmedQuery} 的相关结果`
+      : `找到 ${countText} 个相关结果`
+  }
+  if (lower === 'ja' || lower.startsWith('ja-')) {
+    return trimmedQuery
+      ? `${trimmedQuery}の${countText}件の検索結果`
+      : `${countText}件の検索結果`
+  }
+  const noun = visibleCount === 1 ? 'result' : 'results'
+  return trimmedQuery
+    ? `${countText} ${noun} for ${trimmedQuery}`
+    : `${countText} ${noun}`
+}
+
+export function formatCollapsedPagefindMessage(
+  rawMessage: string,
+  query: string,
+  summary: PagefindReconcileSummary,
+  currentLang: string,
+): string {
+  if (summary.hiddenDuplicateCount <= 0) {
+    return rawMessage
+  }
+  if (summary.hasLoadMoreButton) {
+    return formatPartialCollapsedMessage(summary.visibleWinnerCount, query, currentLang)
+  }
+  const replaced = replaceCountOutsideQuery(rawMessage, query, summary.visibleWinnerCount, currentLang)
+  return replaced ?? formatFallbackExactMessage(summary.visibleWinnerCount, query, currentLang)
+}
+
+function setMessageTextPreservingNode(messageEl: Element, text: string): boolean {
+  if ((messageEl.textContent ?? '') === text) {
+    return false
+  }
+  if (messageEl.childNodes.length === 1 && messageEl.firstChild?.nodeType === Node.TEXT_NODE) {
+    messageEl.firstChild.nodeValue = text
+  }
+  else {
+    messageEl.textContent = text
+  }
+  return true
+}
+
+function syncPagefindMessage(
+  container: HTMLElement,
+  options: MountPagefindOptions,
+  state: PagefindReconcileState,
+  summary: PagefindReconcileSummary | null,
+): boolean {
+  const messageEl = container.querySelector('.pagefind-ui__message')
+  if (!messageEl) {
+    state.lastRawMessage = ''
+    state.lastWrittenMessage = null
+    return false
+  }
+
+  const currentText = messageEl.textContent?.trim() ?? ''
+  if (isTransientPagefindMessage(messageEl, currentText)) {
+    return false
+  }
+
+  if (currentText !== state.lastWrittenMessage) {
+    state.lastRawMessage = currentText
+    state.lastWrittenMessage = null
+  }
+
+  if (!summary || summary.hasLoadingItems) {
+    return false
+  }
+
+  if (summary.hiddenDuplicateCount === 0) {
+    const restored = state.lastRawMessage
+    if (state.lastWrittenMessage !== null && restored && currentText !== restored) {
+      state.lastWrittenMessage = null
+      return setMessageTextPreservingNode(messageEl, restored)
+    }
+    return false
+  }
+
+  const query = container.querySelector<HTMLInputElement>('.pagefind-ui__search-input')?.value.trim() ?? ''
+  const currentLang = resolvePagefindCurrentLang(options)
+  const target = formatCollapsedPagefindMessage(state.lastRawMessage, query, summary, currentLang)
+  if (!target) {
+    return false
+  }
+
+  state.lastWrittenMessage = target
+  return setMessageTextPreservingNode(messageEl, target)
+}
+
 export function reconcilePagefindResults(
   container: HTMLElement,
   options: MountPagefindOptions,
-): void {
+): PagefindReconcileSummary | null {
+  const state = getReconcileState(container)
+  const query = container.querySelector<HTMLInputElement>('.pagefind-ui__search-input')?.value ?? ''
   const resultsList = container.querySelector<HTMLElement>('.pagefind-ui__results')
+
   if (!resultsList) {
-    return
+    resetReconcileState(state, query, null)
+    return null
   }
 
   const rawItems = Array.from(resultsList.querySelectorAll<HTMLElement>(':scope > .pagefind-ui__result'))
   if (rawItems.length === 0) {
-    return
+    resetReconcileState(state, query, resultsList)
+    return null
+  }
+
+  if (query !== state.lastQuery || resultsList !== state.lastResultsList) {
+    resetReconcileState(state, query, resultsList)
+  }
+
+  // Assign immutable arrival ranks once per element in Svelte arrival order
+  // (including loading placeholders) so DOM reordering never corrupts scores.
+  for (const li of rawItems) {
+    if (!state.arrivalRanks.has(li)) {
+      state.arrivalRanks.set(li, state.nextArrivalRank++)
+    }
   }
 
   const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : ''
@@ -215,8 +470,7 @@ export function reconcilePagefindResults(
     titleEl: Element | null
   }> = []
 
-  for (let i = 0; i < rawItems.length; i++) {
-    const li = rawItems[i]
+  for (const li of rawItems) {
     if (li.querySelector('.pagefind-ui__loading')) {
       continue
     }
@@ -239,20 +493,30 @@ export function reconcilePagefindResults(
     }
 
     const excerpt = li.querySelector('.pagefind-ui__result-excerpt')?.textContent?.trim() ?? ''
+    const arrivalRank = state.arrivalRanks.get(li) ?? state.nextArrivalRank++
     resolved.push({
       url: resolvedUrl,
-      score: rawItems.length - i,
+      score: -arrivalRank,
       excerpt,
       element: li,
       titleEl,
     })
   }
 
+  const hasLoadMoreButton = Boolean(container.querySelector('.pagefind-ui__button'))
+  const hasLoadingItems = resolved.length < rawItems.length
+
   if (resolved.length === 0) {
-    return
+    const emptySummary: PagefindReconcileSummary = {
+      visibleWinnerCount: 0,
+      hiddenDuplicateCount: 0,
+      hasLoadMoreButton,
+      hasLoadingItems: true,
+    }
+    state.lastSummary = emptySummary
+    return emptySummary
   }
 
-  const query = container.querySelector<HTMLInputElement>('.pagefind-ui__search-input')?.value ?? ''
   const collapsed = collapseAndRankSearchResults(resolved, {
     query,
     currentLang: resolvePagefindCurrentLang(options),
@@ -287,20 +551,38 @@ export function reconcilePagefindResults(
 
   // Only adjust DOM order when collapsing promoted a lower-indexed variant
   // ahead of another visible card, so normal per-locale queries touch zero DOM order.
-  const desiredVisibleOrder = collapsed.map(entry => entry.item.element)
+  const orderedWinners = collapsed.map(entry => entry.item.element)
   const currentVisibleOrder = resolved
     .map(entry => entry.element)
     .filter(el => winnerByElement.has(el))
 
-  const needsReorder = desiredVisibleOrder.length === currentVisibleOrder.length
-    && desiredVisibleOrder.some((el, idx) => currentVisibleOrder[idx] !== el)
+  const needsReorder = orderedWinners.length === currentVisibleOrder.length
+    && orderedWinners.some((el, idx) => currentVisibleOrder[idx] !== el)
 
   if (needsReorder) {
-    const firstChild = resultsList.firstChild
-    for (const el of desiredVisibleOrder) {
-      resultsList.insertBefore(el, firstChild)
+    // Idempotent cursor insertion loop: advancing cursor when a winner is
+    // already in place avoids moving earlier winners behind later ones across
+    // Load more batches and Svelte text anchors.
+    let cursor: ChildNode | null = resultsList.firstChild
+    for (const winner of orderedWinners) {
+      if (winner === cursor) {
+        cursor = cursor.nextSibling
+      }
+      else {
+        resultsList.insertBefore(winner, cursor)
+      }
     }
   }
+
+  const summary: PagefindReconcileSummary = {
+    visibleWinnerCount: collapsed.length,
+    hiddenDuplicateCount: resolved.length - collapsed.length,
+    hasLoadMoreButton,
+    hasLoadingItems,
+  }
+  state.lastSummary = summary
+  syncPagefindMessage(container, options, state, summary)
+  return summary
 }
 
 export function applyPagefindInputAttributes(
@@ -335,17 +617,20 @@ function attachPagefindController(
   let isReconciling = false
   let disposed = false
 
-  function runResultReconciliation() {
+  function runResultReconciliation(): boolean {
     if (isReconciling || disposed || !container.isConnected) {
-      return
+      return false
     }
     isReconciling = true
+    const beforeMessage = container.querySelector('.pagefind-ui__message')?.textContent ?? ''
     try {
       reconcilePagefindResults(container, options)
     }
     finally {
       isReconciling = false
     }
+    const afterMessage = container.querySelector('.pagefind-ui__message')?.textContent ?? ''
+    return afterMessage !== beforeMessage
   }
 
   function clearPendingAnnouncement() {
@@ -385,6 +670,8 @@ function attachPagefindController(
         return
       }
 
+      runResultReconciliation()
+
       const messageEl = container.querySelector('.pagefind-ui__message')
       if (!messageEl) {
         statusRegion.textContent = ''
@@ -413,11 +700,15 @@ function attachPagefindController(
       inputConfigured = true
     }
 
-    if (hasMatchingMutation(records, nodeTouchesResults)) {
-      runResultReconciliation()
+    const messageMutated = hasMatchingMutation(records, nodeTouchesMessage)
+    const resultsMutated = hasMatchingMutation(records, nodeTouchesResults)
+    let reconciledMessageChanged = false
+
+    if (resultsMutated || messageMutated) {
+      reconciledMessageChanged = runResultReconciliation()
     }
 
-    if (hasMatchingMutation(records, nodeTouchesMessage)) {
+    if (messageMutated || reconciledMessageChanged) {
       scheduleStatusAnnouncement()
     }
   })
@@ -463,6 +754,7 @@ function attachPagefindController(
       inputRafId = null
     }
     mountedControllers.delete(container)
+    reconcileStates.delete(container)
     activeCleanups.delete(cleanup)
   }
 

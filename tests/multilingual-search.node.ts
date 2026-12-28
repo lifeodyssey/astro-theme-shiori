@@ -7,6 +7,7 @@ import {
   parseCanonicalSearchUrl,
   resolvePreferredLangOrder,
 } from '../src/utils/multilingual-search.ts'
+import { formatCollapsedPagefindMessage } from '../src/utils/pagefind.ts'
 
 test('parseCanonicalSearchUrl maps localized article routes to shared canonicalPath and isolates external/non-article URLs', () => {
   const opts = {
@@ -364,4 +365,135 @@ test('Ask AI citation mapping (normalizeAskAiSources) stays 100% untouched and d
   assert.equal(citationIndexMap.get(1), 1)
   assert.equal(citationIndexMap.get(2), 2)
   assert.equal(citationIndexMap.get(3), 3)
+})
+
+test('parseCanonicalSearchUrl canonicalizes percent-encoding per segment without throwing or collapsing %2F boundaries', () => {
+  const opts = {
+    defaultLocale: 'zh',
+    moreLocales: ['en', 'ja'],
+    siteOrigins: ['https://zhenjia.dev'],
+  }
+
+  // Unicode raw slug vs lowercase UTF-8 percent-encoded slug
+  const unicodeZh = parseCanonicalSearchUrl('https://zhenjia.dev/posts/測試', opts)
+  const encodedJa = parseCanonicalSearchUrl('https://zhenjia.dev/ja/posts/%e6%b8%ac%e8%a9%a6', opts)
+  assert.equal(unicodeZh.canonicalPath, encodedJa.canonicalPath)
+  assert.equal(unicodeZh.groupKey, encodedJa.groupKey)
+  assert.equal(encodedJa.lang, 'ja')
+
+  // Unreserved ASCII char vs percent-encoded ASCII char
+  const plainA = parseCanonicalSearchUrl('https://zhenjia.dev/posts/a', opts)
+  const encodedA = parseCanonicalSearchUrl('https://zhenjia.dev/ja/posts/%61', opts)
+  assert.equal(plainA.canonicalPath, '/posts/a')
+  assert.equal(encodedA.canonicalPath, '/posts/a')
+  assert.equal(plainA.groupKey, encodedA.groupKey)
+
+  // Malformed percent-encoding must not throw
+  const malformed = parseCanonicalSearchUrl('https://zhenjia.dev/posts/%E0%A4%A', opts)
+  assert.equal(malformed.canonicalPath, '/posts/%E0%A4%A')
+  assert.equal(malformed.lang, 'zh')
+
+  // Literal %2F must not collapse path segment boundaries
+  const encodedSlash = parseCanonicalSearchUrl('https://zhenjia.dev/posts/a%2Fb', opts)
+  const encodedLowerSlash = parseCanonicalSearchUrl('https://zhenjia.dev/ja/posts/a%2fb', opts)
+  const twoSegments = parseCanonicalSearchUrl('https://zhenjia.dev/posts/a/b', opts)
+  assert.equal(encodedSlash.groupKey, encodedLowerSlash.groupKey)
+  assert.notEqual(encodedSlash.groupKey, twoSegments.groupKey)
+})
+
+test('halfwidth Katakana query prefers ja when ja is configured', () => {
+  assert.deepEqual(
+    resolvePreferredLangOrder('ｶﾀｶﾅ', {
+      currentLang: 'zh',
+      defaultLocale: 'zh',
+      moreLocales: ['en', 'ja'],
+    }),
+    ['ja', 'zh'],
+  )
+
+  const results = normalizeAiSearchResults(
+    {
+      chunks: [
+        {
+          score: 0.92,
+          text: '中文文章',
+          item: { key: 'https://zhenjia.dev/posts/katakana-guide', metadata: { title: '片假名指南' } },
+        },
+        {
+          score: 0.88,
+          text: 'ｶﾀｶﾅ検索ガイド',
+          item: { key: 'https://zhenjia.dev/ja/posts/katakana-guide', metadata: { title: 'カタカナガイド' } },
+        },
+      ],
+    },
+    {
+      query: 'ｶﾀｶﾅ',
+      currentLang: 'zh',
+      defaultLocale: 'zh',
+      moreLocales: ['en', 'ja'],
+    },
+  )
+
+  assert.equal(results.length, 1)
+  assert.equal(results[0].locale, 'ja')
+  assert.equal(results[0].langBadge, 'JA')
+})
+
+test('formatCollapsedPagefindMessage preserves localized phrasing for full loads and reports honest loaded count when Load more remains', () => {
+  // No duplicates collapsed -> preserves original message verbatim
+  assert.equal(
+    formatCollapsedPagefindMessage(
+      '找到 2 个 next 的相关结果',
+      'next',
+      { visibleWinnerCount: 2, hiddenDuplicateCount: 0, hasLoadMoreButton: false, hasLoadingItems: false },
+      'zh',
+    ),
+    '找到 2 个 next 的相关结果',
+  )
+
+  // Fully loaded with duplicates collapsed -> preserves localized template with exact collapsed count
+  assert.equal(
+    formatCollapsedPagefindMessage(
+      '找到 7 个 agent 的相关结果',
+      'agent',
+      { visibleWinnerCount: 5, hiddenDuplicateCount: 2, hasLoadMoreButton: false, hasLoadingItems: false },
+      'zh',
+    ),
+    '找到 5 个 agent 的相关结果',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage(
+      '7 results for agent',
+      'agent',
+      { visibleWinnerCount: 1, hiddenDuplicateCount: 6, hasLoadMoreButton: false, hasLoadingItems: false },
+      'en',
+    ),
+    '1 result for agent',
+  )
+  assert.equal(
+    formatCollapsedPagefindMessage(
+      '2026の7件の検索結果',
+      '2026',
+      { visibleWinnerCount: 5, hiddenDuplicateCount: 2, hasLoadMoreButton: false, hasLoadingItems: false },
+      'ja',
+    ),
+    '2026の5件の検索結果',
+  )
+
+  // Partial load (Load more button still present) -> honest loaded unique count without claiming 7 or 5
+  const partialZh = formatCollapsedPagefindMessage(
+    '找到 7 个 agent 的相关结果',
+    'agent',
+    { visibleWinnerCount: 4, hiddenDuplicateCount: 1, hasLoadMoreButton: true, hasLoadingItems: false },
+    'zh',
+  )
+  assert.ok(partialZh.includes('4') && !partialZh.includes('7') && !partialZh.includes('5'))
+
+  const partialEn = formatCollapsedPagefindMessage(
+    '7 results for agent',
+    'agent',
+    { visibleWinnerCount: 4, hiddenDuplicateCount: 1, hasLoadMoreButton: true, hasLoadingItems: false },
+    'en',
+  )
+  assert.ok(partialEn.includes('4') && !partialEn.includes('7') && !partialEn.includes('5'))
 })

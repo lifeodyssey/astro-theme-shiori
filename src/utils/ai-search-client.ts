@@ -60,6 +60,8 @@ interface AiSearchController {
   cleanup: () => void
 }
 
+const MIN_PAGEFIND_FALLBACK_CANDIDATES = 24
+
 const searchCache = createSearchResultCache<AiSearchResult[]>()
 const mountedControllers = new WeakMap<HTMLElement, AiSearchController>()
 const activeCleanups = new Set<() => void>()
@@ -371,7 +373,7 @@ export function mountAiSearchUI(
 
       const maxResults = Math.max(1, options.maxResults || DEFAULT_AI_SEARCH_MAX_RESULTS)
       const localeCount = 1 + options.moreLocales.length
-      const fetchLimit = Math.max(maxResults * localeCount, 24)
+      const fetchLimit = Math.max(maxResults * localeCount, MIN_PAGEFIND_FALLBACK_CANDIDATES)
       const rawEntries = search.results.slice(0, fetchLimit)
       const rawData = await Promise.all(
         rawEntries.map(async (entry, index) => ({

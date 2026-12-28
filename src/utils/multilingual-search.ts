@@ -1,8 +1,9 @@
 export const DEFAULT_ARTICLE_COLLECTIONS = ['posts', 'notes', 'journals'] as const
 
-const HIRAGANA_KATAKANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF]/
+const HIRAGANA_KATAKANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\uFF66-\uFF9F]/
 const CJK_HANZI_REGEX = /[\u4E00-\u9FFF]/
 const RELATIVE_URL_BASE = 'https://retypeset.local'
+const RFC3986_UNRESERVED_ASCII = /^[\w.~-]$/
 
 const LANGUAGE_BADGE_MAP: Record<string, string> = {
   'zh': '中',
@@ -52,8 +53,29 @@ export interface CollapsedSearchResult<T extends SearchResultCandidate> {
   langBadge: string | null
 }
 
+function canonicalizePathSegment(segment: string): string {
+  if (!segment) {
+    return ''
+  }
+  try {
+    return encodeURIComponent(decodeURIComponent(segment))
+  }
+  catch {
+    return segment.replace(/%[0-9a-f]{2}/gi, (escape) => {
+      const code = Number.parseInt(escape.slice(1), 16)
+      const ch = String.fromCharCode(code)
+      return RFC3986_UNRESERVED_ASCII.test(ch) ? ch : escape.toUpperCase()
+    })
+  }
+}
+
+function canonicalizePathname(pathname: string): string {
+  const segments = pathname.split('/')
+  return segments.map(canonicalizePathSegment).join('/') || '/'
+}
+
 function stripHtmlAndTrailingSlash(pathname: string): string {
-  let clean = pathname.replace(/\/+$/, '') || '/'
+  let clean = canonicalizePathname(pathname).replace(/\/+$/, '') || '/'
   if (clean.endsWith('/index.html')) {
     clean = clean.slice(0, -'/index.html'.length) || '/'
   }
