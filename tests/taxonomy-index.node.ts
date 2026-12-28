@@ -552,3 +552,56 @@ test('10x scale tag resolution uses linear group probes and outperforms naive qu
     `expected indexed 10x resolution (${indexedMs.toFixed(2)} ms) to be faster than naive (${naiveMs.toFixed(2)} ms)`,
   )
 })
+
+test('getPosts propagates group canonical slug to sibling translations without mutating source entries', async () => {
+  const enEntry = makePost('Clean Code, Refactoring and Test-Driven Development', {
+    lang: 'en',
+    published: '2024-06-15T22:34:45Z',
+    tags: ['Software Engineering'],
+  })
+  const zhEntry = makePost('Clean Code, Refactoring and Test-Driven Development.zh', {
+    lang: 'zh',
+    slug: 'clean-code-refactoring-tdd',
+    published: '2024-06-15T22:34:45Z',
+    tags: ['Software Engineering'],
+  })
+  const jaEntry = makePost('Clean Code, Refactoring and Test-Driven Development.ja', {
+    lang: 'ja',
+    slug: 'clean-code-refactoring-tdd',
+    published: '2024-06-15T22:34:45Z',
+    tags: ['Software Engineering'],
+  })
+  const fallbackEntry = makePost('No Explicit Slug Post', {
+    lang: 'en',
+    published: '2024-06-10T00:00:00Z',
+    tags: ['Software Engineering'],
+  })
+
+  const { mod } = await loadContentModule([enEntry, zhEntry, jaEntry, fallbackEntry], { dev: false })
+  const groups = await mod.getPostGroups()
+  const canonicalGroup = groups.find(group => group.baseId === 'Clean Code, Refactoring and Test-Driven Development')
+  const fallbackGroup = groups.find(group => group.baseId === 'No Explicit Slug Post')
+
+  assert.ok(canonicalGroup, 'expected canonical group to exist')
+  assert.equal(canonicalGroup.slug, 'clean-code-refactoring-tdd')
+  assert.ok(fallbackGroup, 'expected fallback group to exist')
+  assert.equal(fallbackGroup.slug, 'no-explicit-slug-post')
+
+  for (const lang of ['zh', 'en', 'ja'] as const) {
+    const posts = await mod.getPosts(lang)
+    const match = posts.find(post => post.id.startsWith('Clean Code, Refactoring and Test-Driven Development'))
+    assert.ok(match, `expected ${lang} post to be returned by getPosts`)
+    assert.equal(mod.getPostSlug(match), canonicalGroup.slug)
+    assert.equal(match.data.slug, canonicalGroup.slug)
+  }
+
+  const enPosts = await mod.getPosts('en')
+  const fallbackMatch = enPosts.find(post => post.id === 'No Explicit Slug Post')
+  assert.ok(fallbackMatch, 'expected fallback post to be returned by getPosts')
+  assert.equal(mod.getPostSlug(fallbackMatch), fallbackGroup.slug)
+
+  // Ensure cached CollectionEntry objects were not mutated in place
+  assert.equal(enEntry.data.slug, undefined)
+  assert.equal(fallbackEntry.data.slug, undefined)
+  assert.equal(canonicalGroup.byLang.en?.data.slug, undefined)
+})
