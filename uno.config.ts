@@ -185,6 +185,7 @@ export default defineConfig({
     'uno-desktop-rail': 'fixed top-20 bottom-[calc(5rem+var(--footer-height,4.078125rem))] right-[max(5rem,calc(50vw-35rem))] w-14rem flex flex-col min-h-0 overflow-y-auto scroll-pb-2 scrollbar-hidden',
     'uno-decorative-line': 'mb-4.5 h-0.25 w-10 bg-secondary/25 lg:(mb-6 w-11)',
     'uno-round-border': 'border border-secondary/5 rounded border-solid',
+    'uno-input-border': 'border border-solid border-muted',
   },
   variants: [
     (matcher) => {

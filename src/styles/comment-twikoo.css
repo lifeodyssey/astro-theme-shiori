@@ -28,7 +28,7 @@
 
 /* Input fields */
 #twikoo .tk-meta-input {
-  --at-apply: 'border border-secondary/25 rounded'
+  --at-apply: 'uno-input-border rounded hover:border-secondary focus-within:border-primary'
 }
 #twikoo .tk-meta-input .el-input + .el-input {
   --at-apply: 'ml-0 mt-0'
@@ -50,7 +50,7 @@
   --at-apply: 'c-muted'
 }
 #twikoo .el-textarea__inner {
-  --at-apply: 'border-secondary/25 py-2 leading-6'
+  --at-apply: 'uno-input-border py-2 leading-6 hover:border-secondary focus:border-primary'
 }
 #twikoo .OwO-body {
   --at-apply: 'border-secondary/25 rounded bg-background c-secondary'
@@ -63,7 +63,7 @@
 }
 #twikoo .tk-cancel,
 #twikoo .tk-preview {
-  --at-apply: 'border-secondary/25 bg-transparent c-secondary font-normal active:(border-secondary/80 c-primary) hover:(border-secondary/80 c-primary)'
+  --at-apply: 'uno-input-border bg-transparent c-secondary font-normal active:(border-primary c-primary) hover:(border-secondary c-primary)'
 }
 #twikoo .tk-send {
   --at-apply: 'bg-primary font-normal'

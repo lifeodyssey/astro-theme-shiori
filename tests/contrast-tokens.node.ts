@@ -10,6 +10,8 @@ const ROOT = resolve(import.meta.dirname, '..')
 const SCAN_DIRS = ['src/components', 'src/pages', 'src/styles']
 const SCAN_EXTENSIONS = new Set(['.astro', '.css', '.ts', '.tsx', '.mjs'])
 const FOREGROUND_ALPHA_RE = /(?<![a-zA-Z0-9-])(?:c|text)-(secondary|primary)\/(\d+(?:\.\d+)?)(?![\w-])/g
+const BORDER_ALPHA_UTILITY_RE = /(?<![a-zA-Z0-9-])border-(?:[trblxy]-)?(secondary|primary)\/(\d+(?:\.\d+)?)(?![\w-])/g
+const BORDER_OKLCH_ALPHA_RE = /oklch\(\s*var\(--un-preset-theme-colors-(secondary|primary)\)\s*\/\s*([\d.]+%?)\s*\)/g
 
 type Srgb = [number, number, number]
 
@@ -41,6 +43,14 @@ interface ForegroundViolation {
   path: string
   line: number
   utility: string
+  lightRatio: number
+  darkRatio: number
+}
+
+interface BorderViolation {
+  path: string
+  selector: string
+  tokenExpression: string
   lightRatio: number
   darkRatio: number
 }
@@ -216,6 +226,61 @@ function findLowContrastForegroundUtilities(
           })
         }
       }
+    }
+  }
+
+  return violations
+}
+
+function extractCssRuleBlock(source: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, 's')
+  const match = source.match(re)
+  assert.ok(match, `Could not locate CSS rule block for selector: ${selector}`)
+  return match[1]
+}
+
+function findLowContrastInputBorderUtilities(
+  blocks: Array<{ path: string, selector: string, body: string }>,
+  palette: Palette,
+): BorderViolation[] {
+  const violations: BorderViolation[] = []
+
+  const checkAlpha = (
+    path: string,
+    selector: string,
+    tokenExpression: string,
+    token: 'primary' | 'secondary',
+    alpha: number,
+  ) => {
+    const lightBorder = alphaBlend(palette.light[token], palette.light.background, alpha)
+    const darkBorder = alphaBlend(palette.dark[token], palette.dark.background, alpha)
+    const lightRatio = contrastRatio(lightBorder, palette.light.background)
+    const darkRatio = contrastRatio(darkBorder, palette.dark.background)
+
+    if (lightRatio < 3 || darkRatio < 3) {
+      violations.push({
+        path,
+        selector,
+        tokenExpression,
+        lightRatio,
+        darkRatio,
+      })
+    }
+  }
+
+  for (const block of blocks) {
+    for (const match of block.body.matchAll(BORDER_ALPHA_UTILITY_RE)) {
+      const token = match[1] as 'primary' | 'secondary'
+      const alpha = Number.parseFloat(match[2]) / 100
+      checkAlpha(block.path, block.selector, match[0], token, alpha)
+    }
+
+    for (const match of block.body.matchAll(BORDER_OKLCH_ALPHA_RE)) {
+      const token = match[1] as 'primary' | 'secondary'
+      const rawAlpha = match[2]
+      const alpha = rawAlpha.endsWith('%') ? Number.parseFloat(rawAlpha) / 100 : Number.parseFloat(rawAlpha)
+      checkAlpha(block.path, block.selector, match[0], token, alpha)
     }
   }
 
@@ -538,4 +603,105 @@ test('Mermaid semantic classes in extension.css meet WCAG 2.2 SC 1.4.3 and SC 1.
   assert.doesNotMatch(forcedActiveBlock, /!important/, 'forced-colors: active rules must not use !important traps')
   assert.match(forcedActiveBlock, /\bCanvas\b/)
   assert.match(forcedActiveBlock, /\bCanvasText\b/)
+})
+
+test('shared --input-border token, uno-input-border shortcut, and form control borders meet WCAG 2.2 SC 1.4.11 (>= 3:1)', () => {
+  const { palette } = loadDefaultPalette()
+  const globalCss = readFileSync(resolve(ROOT, 'src/styles/global.css'), 'utf8')
+  const unoSource = readFileSync(resolve(ROOT, 'uno.config.ts'), 'utf8')
+  const searchAstro = readFileSync(resolve(ROOT, 'src/pages/[...lang]/search.astro'), 'utf8')
+  const twikooCss = readFileSync(resolve(ROOT, 'src/styles/comment-twikoo.css'), 'utf8')
+  const walineCss = readFileSync(resolve(ROOT, 'src/styles/comment-waline.css'), 'utf8')
+
+  // 1. --input-border custom property maps to full-opacity muted token.
+  assert.match(
+    globalCss,
+    /--input-border:\s*oklch\(var\(--un-preset-theme-colors-muted\)\)\s*;/,
+    'src/styles/global.css must define --input-border: oklch(var(--un-preset-theme-colors-muted));',
+  )
+
+  const lightMutedRatio = contrastRatio(palette.light.muted, palette.light.background)
+  const darkMutedRatio = contrastRatio(palette.dark.muted, palette.dark.background)
+  assert.ok(lightMutedRatio >= 3, `Light --input-border contrast ${lightMutedRatio.toFixed(2)}:1 is below 3:1`)
+  assert.ok(darkMutedRatio >= 3, `Dark --input-border contrast ${darkMutedRatio.toFixed(2)}:1 is below 3:1`)
+
+  // 2. uno-input-border shortcut uses solid border with full-opacity muted token.
+  const shortcutMatch = unoSource.match(/'uno-input-border':\s*'([^']+)'/)
+  assert.ok(shortcutMatch, 'Missing uno-input-border shortcut in uno.config.ts')
+  const shortcutTokens = new Set(shortcutMatch[1].split(/\s+/))
+  assert.ok(shortcutTokens.has('border'), 'uno-input-border must include border')
+  assert.ok(shortcutTokens.has('border-solid'), 'uno-input-border must include border-solid')
+  assert.ok(shortcutTokens.has('border-muted'), 'uno-input-border must include border-muted')
+
+  // 3. Search page consumes --input-border for --pagefind-ui-border.
+  const searchBlock = extractCssRuleBlock(searchAstro, '.search-container .pagefind-ui')
+  assert.match(
+    searchBlock,
+    /--pagefind-ui-border:\s*var\(--input-border\)\s*;/,
+    'search.astro must set --pagefind-ui-border to var(--input-border)',
+  )
+
+  // 4. Twikoo and Waline form controls consume uno-input-border or border-muted.
+  const formControlBlocks = [
+    { path: 'src/pages/[...lang]/search.astro', selector: '.search-container .pagefind-ui', body: searchBlock },
+    { path: 'src/styles/comment-twikoo.css', selector: '#twikoo .tk-meta-input', body: extractCssRuleBlock(twikooCss, '#twikoo .tk-meta-input') },
+    { path: 'src/styles/comment-twikoo.css', selector: '#twikoo .el-textarea__inner', body: extractCssRuleBlock(twikooCss, '#twikoo .el-textarea__inner') },
+    { path: 'src/styles/comment-twikoo.css', selector: '#twikoo .tk-cancel,\n#twikoo .tk-preview', body: extractCssRuleBlock(twikooCss, '#twikoo .tk-cancel,\n#twikoo .tk-preview') },
+    { path: 'src/styles/comment-waline.css', selector: '#waline .wl-panel', body: extractCssRuleBlock(walineCss, '#waline .wl-panel') },
+    { path: 'src/styles/comment-waline.css', selector: '#waline .wl-header-item', body: extractCssRuleBlock(walineCss, '#waline .wl-header-item') },
+    { path: 'src/styles/comment-waline.css', selector: '#waline .wl-gif-popup input', body: extractCssRuleBlock(walineCss, '#waline .wl-gif-popup input') },
+  ]
+
+  for (const block of formControlBlocks.slice(1)) {
+    assert.match(
+      block.body,
+      /\b(?:uno-input-border|border-muted)\b/,
+      `${block.path} (${block.selector}) must use uno-input-border or border-muted`,
+    )
+  }
+
+  // 5. No sub-3:1 alpha border utilities or oklch alpha expressions remain on form controls.
+  const violations = findLowContrastInputBorderUtilities(formControlBlocks, palette)
+  assert.deepEqual(
+    violations,
+    [],
+    `Found sub-3:1 input border utilities:\n${violations
+      .map(v => `  ${v.path} (${v.selector}) ${v.tokenExpression} (light ${v.lightRatio.toFixed(2)}:1, dark ${v.darkRatio.toFixed(2)}:1)`)
+      .join('\n')}`,
+  )
+})
+
+test('input border contrast guard flags sub-3:1 border alpha regressions on form controls', () => {
+  const { palette } = loadDefaultPalette()
+  const fixtures = [
+    {
+      path: 'src/pages/[...lang]/search.astro',
+      selector: '.search-container .pagefind-ui',
+      body: '--pagefind-ui-border: oklch(var(--un-preset-theme-colors-secondary) / 0.25);',
+    },
+    {
+      path: 'src/styles/comment-twikoo.css',
+      selector: '#twikoo .tk-meta-input',
+      body: '--at-apply: \'border border-secondary/25 rounded\';',
+    },
+    {
+      path: 'src/styles/comment-waline.css',
+      selector: '#waline .wl-header-item',
+      body: '--at-apply: \'border-b border-primary/25 border-solid\';',
+    },
+    {
+      path: 'src/styles/comment-twikoo.css',
+      selector: '#twikoo .tk-cancel',
+      body: '--at-apply: \'uno-input-border hover:border-secondary active:border-primary\';',
+    },
+  ]
+
+  const violations = findLowContrastInputBorderUtilities(fixtures, palette)
+  assert.equal(violations.length, 3)
+  assert.equal(violations[0].tokenExpression, 'oklch(var(--un-preset-theme-colors-secondary) / 0.25)')
+  assert.ok(violations[0].lightRatio < 3 && violations[0].darkRatio < 3)
+  assert.equal(violations[1].tokenExpression, 'border-secondary/25')
+  assert.ok(violations[1].lightRatio < 3 && violations[1].darkRatio < 3)
+  assert.equal(violations[2].tokenExpression, 'border-primary/25')
+  assert.ok(violations[2].lightRatio < 3 && violations[2].darkRatio < 3)
 })
