@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.0 - 2026-12-28
+
+### Features
+
+- **Configurable Cloudflare AI Search, silent Pagefind fallback & optional v2 Ask AI widget** (#108):
+  - Added `search.provider` (`'pagefind' | 'ai-search'`, default `'pagefind'`) and `search.aiSearch` (`endpoint`, `maxResults`, `timeoutMs`, `fallbackToPagefind`, `fallbackOnEmpty`, `mcpInLlmsTxt`) so sites can use a Cloudflare AI Search endpoint as primary search with 600ms debounce, in-memory caching, feed/index noise filtering, URL safety hardening, locale prioritization, and silent fallback to Pagefind on timeout, HTTP errors/429, or empty results.
+  - Added opt-in, default-off v2 `askAi` ("问博客") widget (`askAi.enabled: false` by default, emitting zero DOM/CSS/JS when disabled) supporting both JSON and SSE streaming `/chat/completions`, exact 1-based citation mapping, desktop right-rail pill/popover aligned with `shell-lg` (`64em` / `@container page-shell`), and mobile 44×44 FAB + bottom sheet with non-layout-changing scroll lock and full keyboard accessibility.
+  - Added opt-in `search.aiSearch.mcpInLlmsTxt` (default `false`) to append `${endpoint}/mcp` to generated `/llms.txt` routes, and opt-in `seo.filterGaCrawler` (default `false`) to skip GA4 firing for `Cloudflare-AI-Search-External` inside the existing GA4 `<script>` block with zero new inline scripts or `on*=` attributes.
+- **200% text-resize reflow via `em`/`rem` container queries** (#101): Switched desktop layout breakpoints to `em` media queries paired with root `@container page-shell` (`shell-lg` / `shell-xl` / `shell-2xl`) so 200% text resize and 200% browser zoom cleanly reflow into the single-column mobile layout without rail clipping or horizontal overflow.
+- **Opt-in image dimensions disk cache** (#85): Resolved Markdown/HTML image dimensions in `rehypeImageProcessor` with an opt-in disk cache to avoid redundant probe work across builds while preventing layout shifts.
+- **Theme-aware Mermaid semantic classes & WCAG contrast guard** (#87): Added semantic light/dark Mermaid diagram styling and automated contrast token regression tests.
+
+### Performance
+
+- **Build-time optional widget gating** (#81): Gated `CodeCopyButton`, `GithubCard`, `MediaEmbed`, and `ImageZoom` behind build-time feature flags so unused widgets emit zero runtime bundle overhead.
+- **CanvasKit + Sharp OG image worker pool** (#82): Replaced `astro-og-canvas` with CanvasKit + Sharp PNG encoding across a worker pool for faster, deterministic `/og/*.png` builds.
+- **Scoped optional stylesheets & CJK font gating** (#75, #76): Scoped feature-specific and prose CSS strictly to routes that use them (#75) and gated `font-cjk.css` and CJK font preloads to CJK locales (#76).
+- **Scoped Pagefind indexing, deferred Giscus & build speedups** (#78, #83, #91, #98): Scoped Pagefind indexing with `data-pagefind-body` / `data-pagefind-ignore` template attributes (#83), deferred Giscus script loading with `IntersectionObserver` (#91), replaced the full tag cloud on tag detail pages with a compact header and all-tags link (#98), and skipped inline sourcemaps in the UnoCSS variant-group transformer (#78).
+
+### Accessibility & Layout
+
+- **Fixed right rail with semantic footer order & live footer clearance** (#74, #86): Restored the fixed desktop right rail while keeping `<footer>` after `<main>` in DOM/Tab order (#74) and synced rail bottom clearance dynamically via `--footer-height` (#86).
+- **Non-overlapping code copy header, WCAG touch targets & reflow** (#77, #79, #92, #93, #96, #97, #100): Moved the code copy button into a non-overlapping header bar (#96), resized the back button to `24×24px` and widened `xl`/`2xl` gutter clearance (#97), refactored pagination controls to wrapping flexbox for WCAG 2.2 SC 1.4.10 (#93), adopted a shared semantic `--input-border` token with contrast guard (#92), contained inline KaTeX and raw iframes on narrow viewports (#79), added tweet fallback links and `sr-only` GitHub card labels (#77), and filtered empty/bare Markdown TOC headings (#100).
+
+### Internationalization & Bug Fixes
+
+- **Multilingual `science` category 404 fix** (#102): Scoped `science` category listings to the current locale so localized category routes resolve without 404s.
+- **Localized chrome, 404 copy & canonical group slugs** (#89, #95, #99): Localized remaining UI chrome, scrollable region ARIA labels, and GFM footnotes (#99), localized 404 copy via the shared dictionary with `lang` fallback (#95), and propagated group canonical slugs in `getPosts` and post detail routes (#89).
+
+### CI & Dependencies
+
+- Split `.github/workflows/publish.yml` into isolated `build`, `version-bump`, and OIDC `publish` jobs with SHA-pinned actions (#88).
+- Upgraded GitHub Actions (`actions/upload-artifact` 7.0.2, `actions/setup-node` 7.2.0, `actions/checkout` 7.0.1) and minor project dependencies (#103, #104, #105, #107).
+
 ## 0.3.0 - 2026-12-21
 
 ### Upgrade & Deployment Notes
