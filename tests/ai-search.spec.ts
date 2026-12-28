@@ -730,20 +730,21 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     const openMetrics = await page.evaluate(() => {
       const panel = document.getElementById('ask-ai-panel')!.getBoundingClientRect()
       const input = document.getElementById('ask-ai-input')!
+      // Measure against the root container box (`page-shell`) so the reserved
+      // classic scrollbar gutter on >=64em viewports is excluded symmetrically.
+      const containerWidth = document.documentElement.getBoundingClientRect().width
       return {
         leftMargin: panel.left,
-        rightMargin: window.innerWidth - panel.right,
+        rightMargin: containerWidth - panel.right,
         top: panel.top,
         bottom: panel.bottom,
         innerHeight: window.innerHeight,
         innerWidth: window.innerWidth,
         scrollWidth: document.documentElement.scrollWidth,
         inputFontSize: Number.parseFloat(getComputedStyle(input).fontSize),
-        sheetLocked: document.documentElement.hasAttribute('data-ask-ai-sheet-open'),
       }
     })
 
-    expect(openMetrics.sheetLocked).toBe(true)
     expect(openMetrics.inputFontSize).toBeGreaterThanOrEqual(16)
     expect(Math.abs(openMetrics.leftMargin - openMetrics.rightMargin), 'symmetric bottom sheet at 1024x768 @ 200%').toBeLessThanOrEqual(2)
     expect(openMetrics.top).toBeGreaterThanOrEqual(0)
@@ -752,7 +753,6 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
 
     await page.keyboard.press('Escape')
     await expect(page.locator('#ask-ai-panel')).toBeHidden()
-    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-ask-ai-sheet-open'))).toBe(false)
 
     // 2. 720x450 viewport (1440x900 @ 200% browser zoom) without root font override
     const freshPage = await page.context().newPage()
@@ -786,6 +786,112 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     }
     finally {
       await freshPage.close()
+    }
+  })
+
+  test('(g) R3-F1 boundary: 1268x768 (20px root) and 2036x900 (32px root) preserve page-shell clientWidth and mobile sheet mode across open/close', async ({ page }) => {
+    const boundaryCases = [
+      { label: '1268x768 @ 20px', width: 1268, height: 768, rootFontPx: 20, thresholdPx: 64 * 20 - 20 },
+      { label: '2036x900 @ 32px', width: 2036, height: 900, rootFontPx: 32, thresholdPx: 64 * 32 - 20 },
+    ] as const
+
+    for (const tc of boundaryCases) {
+      const testPage = await page.context().newPage()
+      try {
+        await testPage.setViewportSize({ width: tc.width, height: tc.height })
+        await testPage.addInitScript((fontPx) => {
+          const inject = () => {
+            if (document.getElementById('test-r3-f1-boundary')) {
+              return
+            }
+            const style = document.createElement('style')
+            style.id = 'test-r3-f1-boundary'
+            style.textContent = `html { font-size: ${fontPx}px !important; }`
+            ;(document.head || document.documentElement).appendChild(style)
+          }
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', inject, { once: true })
+          }
+          else {
+            inject()
+          }
+          inject()
+        }, tc.rootFontPx)
+
+        await testPage.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+        // Ensure page is vertically scrollable so wheel lock & unlock are genuinely observable
+        await testPage.evaluate(() => {
+          document.body.style.minHeight = '2600px'
+          window.scrollTo(0, 0)
+        })
+
+        const before = await testPage.evaluate(() => {
+          const fab = document.getElementById('ask-ai-fab')!.getBoundingClientRect()
+          const label = document.querySelector('.ask-ai-fab-label')!
+          return {
+            clientWidth: document.documentElement.clientWidth,
+            containerWidth: document.documentElement.getBoundingClientRect().width,
+            fabWidth: Math.round(fab.width),
+            fabHeight: Math.round(fab.height),
+            labelDisplay: getComputedStyle(label).display,
+            scrollY: window.scrollY,
+          }
+        })
+
+        expect(before.containerWidth, `${tc.label}: container sits just below calc(64rem - 20px)`).toBeLessThan(tc.thresholdPx)
+        expect(before.fabWidth, `${tc.label}: mobile 44px FAB before open`).toBe(44)
+        expect(before.fabHeight, `${tc.label}: mobile 44px FAB before open`).toBe(44)
+        expect(before.labelDisplay, `${tc.label}: FAB label hidden before open`).toBe('none')
+        expect(before.scrollY).toBe(0)
+
+        // Open mobile sheet
+        await testPage.locator('#ask-ai-fab').click()
+        await expect(testPage.locator('#ask-ai-panel')).toBeVisible()
+
+        const afterOpen = await testPage.evaluate(() => {
+          const scrim = document.getElementById('ask-ai-scrim')!
+          const panel = document.getElementById('ask-ai-panel')!.getBoundingClientRect()
+          return {
+            clientWidth: document.documentElement.clientWidth,
+            containerWidth: document.documentElement.getBoundingClientRect().width,
+            scrimDisplay: getComputedStyle(scrim).display,
+            panelWidth: panel.width,
+          }
+        })
+
+        // R3-F1 core invariant: opening sheet MUST NOT change html.clientWidth / page-shell width or flip to desktop popover
+        expect(afterOpen.clientWidth, `${tc.label}: html.clientWidth unchanged on open`).toBe(before.clientWidth)
+        expect(afterOpen.containerWidth, `${tc.label}: page-shell width unchanged on open`).toBe(before.containerWidth)
+        expect(afterOpen.scrimDisplay, `${tc.label}: scrim remains visible (mobile sheet mode)`).toBe('block')
+        expect(afterOpen.panelWidth, `${tc.label}: full-width mobile bottom sheet, not 316px desktop popover`).toBeGreaterThan(afterOpen.containerWidth - 32)
+
+        // Wheel scroll outside the bottom sheet must keep window.scrollY === 0
+        await testPage.mouse.move(100, 100)
+        await testPage.mouse.wheel(0, 400)
+        await testPage.waitForTimeout(100)
+        const scrollWhileOpen = await testPage.evaluate(() => window.scrollY)
+        expect(scrollWhileOpen, `${tc.label}: background scroll locked while sheet open`).toBe(0)
+
+        // Close mobile sheet via Escape -> clientWidth stays unchanged and wheel scrolling unlocks
+        await testPage.keyboard.press('Escape')
+        await expect(testPage.locator('#ask-ai-panel')).toBeHidden()
+
+        const afterClose = await testPage.evaluate(() => ({
+          clientWidth: document.documentElement.clientWidth,
+          containerWidth: document.documentElement.getBoundingClientRect().width,
+        }))
+        expect(afterClose.clientWidth, `${tc.label}: html.clientWidth unchanged on close`).toBe(before.clientWidth)
+        expect(afterClose.containerWidth, `${tc.label}: page-shell width unchanged on close`).toBe(before.containerWidth)
+
+        await testPage.mouse.move(100, 100)
+        await testPage.mouse.wheel(0, 400)
+        await testPage.waitForTimeout(150)
+        const scrollAfterClose = await testPage.evaluate(() => window.scrollY)
+        expect(scrollAfterClose, `${tc.label}: background scroll unlocked after close`).toBeGreaterThan(0)
+      }
+      finally {
+        await testPage.close()
+      }
     }
   })
 })

@@ -127,6 +127,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
 
   const fab = root.querySelector<HTMLButtonElement>('#ask-ai-fab')
   const panel = root.querySelector<HTMLElement>('#ask-ai-panel')
+  const bodyEl = root.querySelector<HTMLElement>('.ask-ai-body')
   const scrim = root.querySelector<HTMLElement>('#ask-ai-scrim')
   const closeBtn = root.querySelector<HTMLButtonElement>('#ask-ai-close')
   const resetBtn = root.querySelector<HTMLButtonElement>('#ask-ai-reset')
@@ -147,7 +148,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   const retryBtn = root.querySelector<HTMLButtonElement>('#ask-ai-retry')
 
   if (
-    !fab || !panel || !scrim || !closeBtn || !resetBtn || !form || !input || !sendBtn
+    !fab || !panel || !bodyEl || !scrim || !closeBtn || !resetBtn || !form || !input || !sendBtn
     || !emptyView || !answerView || !limitView || !questionEl || !loadingEl || !answerEl
     || !provEl || !sourcesEl || !limitTitleEl || !limitBodyEl || !openSearchBtn || !retryBtn
   ) {
@@ -163,6 +164,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   let lastQuestion = ''
   let requestSeq = 0
   let cancelActiveRequest: (() => void) | null = null
+  let scrollGuardController: AbortController | null = null
   let disposed = false
 
   const abortActiveRequest = () => {
@@ -188,9 +190,85 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     resetBtn.hidden = view !== 'answer'
   }
 
-  const syncSheetScrollLock = () => {
-    const isMobileSheetOpen = isOpen && getComputedStyle(scrim).display !== 'none'
-    document.documentElement.toggleAttribute('data-ask-ai-sheet-open', isMobileSheetOpen)
+  const SCROLL_LOCK_KEYS = new Set([
+    ' ',
+    'Spacebar',
+    'PageUp',
+    'PageDown',
+    'Home',
+    'End',
+    'ArrowUp',
+    'ArrowDown',
+  ])
+
+  const isMobileSheetVisible = () => isOpen && getComputedStyle(scrim).display !== 'none'
+
+  const canScrollPanelBody = (target: EventTarget | null, deltaY: number): boolean => {
+    if (!(target instanceof Node) || !bodyEl.contains(target)) {
+      return false
+    }
+    if (bodyEl.scrollHeight <= bodyEl.clientHeight) {
+      return false
+    }
+    if (deltaY < 0) {
+      return bodyEl.scrollTop > 0
+    }
+    if (deltaY > 0) {
+      return bodyEl.scrollTop + bodyEl.clientHeight < bodyEl.scrollHeight - 1
+    }
+    return true
+  }
+
+  const detachScrollGuard = () => {
+    scrollGuardController?.abort()
+    scrollGuardController = null
+  }
+
+  // Non-layout-changing mobile-sheet background scroll lock: never mutates
+  // `html` overflow or scrollbar-gutter so `page-shell` container width stays
+  // strictly invariant across `calc(64rem - 20px)` thresholds.
+  const attachScrollGuard = () => {
+    detachScrollGuard()
+    const guard = new AbortController()
+    scrollGuardController = guard
+
+    window.addEventListener('wheel', (event) => {
+      if (!isMobileSheetVisible()) {
+        return
+      }
+      if (!canScrollPanelBody(event.target, event.deltaY)) {
+        event.preventDefault()
+      }
+    }, { passive: false, signal: guard.signal })
+
+    window.addEventListener('touchmove', (event) => {
+      if (!isMobileSheetVisible()) {
+        return
+      }
+      const target = event.target
+      if (!(target instanceof Node) || !bodyEl.contains(target) || bodyEl.scrollHeight <= bodyEl.clientHeight) {
+        event.preventDefault()
+      }
+    }, { passive: false, signal: guard.signal })
+
+    window.addEventListener('keydown', (event) => {
+      if (!isMobileSheetVisible() || !SCROLL_LOCK_KEYS.has(event.key)) {
+        return
+      }
+      const active = document.activeElement
+      const inEditable = active instanceof HTMLElement && (
+        active.tagName === 'INPUT'
+        || active.tagName === 'TEXTAREA'
+        || active.isContentEditable
+      )
+      if (inEditable) {
+        return
+      }
+      if (active instanceof Node && bodyEl.contains(active) && bodyEl.scrollHeight > bodyEl.clientHeight) {
+        return
+      }
+      event.preventDefault()
+    }, { signal: guard.signal })
   }
 
   const setOpen = (nextOpen: boolean, restoreFocus = false) => {
@@ -198,9 +276,9 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     root.dataset.open = String(nextOpen)
     panel.hidden = !nextOpen
     fab.setAttribute('aria-expanded', String(nextOpen))
-    syncSheetScrollLock()
 
     if (!nextOpen) {
+      detachScrollGuard()
       requestSeq++
       abortActiveRequest()
       syncComposerDisabled(false)
@@ -209,6 +287,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       }
     }
     else {
+      attachScrollGuard()
       showView(currentView)
       if (!input.disabled) {
         window.requestAnimationFrame(() => {
@@ -561,20 +640,14 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     setOpen(false)
   }, { signal })
 
-  window.addEventListener('resize', () => {
-    if (isOpen) {
-      syncSheetScrollLock()
-    }
-  }, { signal })
-
   const cleanup = () => {
     if (disposed) {
       return
     }
     disposed = true
     requestSeq++
+    detachScrollGuard()
     abortActiveRequest()
-    document.documentElement.removeAttribute('data-ask-ai-sheet-open')
     listenerController.abort()
   }
 

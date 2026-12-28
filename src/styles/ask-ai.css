@@ -50,18 +50,13 @@ html.dark .ask-ai-root {
 }
 
 /* Mobile & reflow (< 64em) root scrollbar-gutter reset (specificity 0,1,1 beats
-   `html { scrollbar-gutter: stable }` in global.css regardless of chunk order). */
+   `html { scrollbar-gutter: stable }` in global.css regardless of chunk order).
+   Never toggle `html` overflow or scrollbar-gutter on open/close so `page-shell`
+   container width stays strictly invariant across mobile/desktop thresholds. */
 @media (max-width: 63.99875em) {
   html:has(.ask-ai-root) {
     scrollbar-gutter: auto;
   }
-}
-
-/* Lock background scroll & remove classic scrollbar gutter whenever the mobile
-   bottom sheet is open (both `< 64em` and 200% text-resize single-column reflow). */
-html[data-ask-ai-sheet-open] {
-  overflow: hidden;
-  scrollbar-gutter: auto;
 }
 
 /* Mobile & single-column reflow bottom clearance so the 44x44 FAB never overlaps Footer text */
@@ -76,6 +71,8 @@ body {
   inset: 0;
   z-index: 55;
   background: var(--ask-scrim);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
 
 .ask-ai-root[data-open="true"] .ask-ai-scrim {
@@ -230,6 +227,7 @@ body {
   padding: 12px;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 10px;
