@@ -314,6 +314,44 @@ test('consumer build mounts only required optional widgets per page and supports
     `---\ntitle: Override Post\npublished: 2026-01-06\nlang: en\nhasMediaEmbed: true\nhasImageZoom: false\n---\n\n![Opted out](https://example.com/opted-out.png)\n`,
   )
 
+  await writeFile(
+    join(root, 'content/posts/mdx-widgets-post.mdx'),
+    [
+      '---',
+      'title: MDX Widgets Post',
+      'published: 2026-01-07',
+      'lang: en',
+      '---',
+      '',
+      'export const label = "MDX"',
+      '',
+      '```ts',
+      'export const mdxFlag = true',
+      '```',
+      '',
+      '<lite-youtube videoid="dQw4w9WgXcQ" />',
+      '',
+      '<img src="https://example.com/mdx-diagram.png" alt="MDX Diagram" />',
+      '',
+    ].join('\n'),
+  )
+
+  await writeFile(
+    join(root, 'content/posts/mdx-plain-post.mdx'),
+    [
+      '---',
+      'title: MDX Plain Post',
+      'published: 2026-01-08',
+      'lang: en',
+      '---',
+      '',
+      'Just MDX prose with an excluded linked image:',
+      '',
+      '<a href="https://example.com"><img src="https://example.com/linked-mdx.png" alt="Linked MDX" /></a>',
+      '',
+    ].join('\n'),
+  )
+
   const astroBin = join(REPO_ROOT, 'node_modules/.bin/astro')
   await execFileAsync(astroBin, ['build'], { cwd: root })
 
@@ -345,6 +383,14 @@ test('consumer build mounts only required optional widgets per page and supports
     {
       rel: 'en/posts/override-post.html',
       expected: { hasCodeCopy: false, hasGithubCard: false, hasMediaEmbed: true, hasImageZoom: false },
+    },
+    {
+      rel: 'en/posts/mdx-widgets-post.html',
+      expected: { hasCodeCopy: true, hasGithubCard: false, hasMediaEmbed: true, hasImageZoom: true },
+    },
+    {
+      rel: 'en/posts/mdx-plain-post.html',
+      expected: { hasCodeCopy: false, hasGithubCard: false, hasMediaEmbed: false, hasImageZoom: false },
     },
   ]
 
