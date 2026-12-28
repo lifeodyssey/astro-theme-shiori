@@ -52,7 +52,7 @@ initSearchPage()
     --pagefind-ui-primary: oklch(var(--un-preset-theme-colors-primary));
     --pagefind-ui-text: oklch(var(--un-preset-theme-colors-primary));
     --pagefind-ui-background: oklch(var(--un-preset-theme-colors-background));
-    --pagefind-ui-border: oklch(var(--un-preset-theme-colors-secondary) / 0.25);
+    --pagefind-ui-border: var(--input-border);
     --pagefind-ui-tag: oklch(var(--un-preset-theme-colors-background));
     --pagefind-ui-border-width: 1px;
     --pagefind-ui-border-radius: 4px;
@@ -62,6 +62,14 @@ initSearchPage()
   .search-container .pagefind-ui__search-input {
     font-size: 1rem;
     padding: 0.75rem 1rem;
+  }
+
+  .search-container .pagefind-ui__search-input:hover {
+    border-color: oklch(var(--un-preset-theme-colors-secondary));
+  }
+
+  .search-container .pagefind-ui__search-input:focus-visible {
+    border-color: oklch(var(--un-preset-theme-colors-primary));
   }
 
   .search-container .pagefind-ui__result-link {

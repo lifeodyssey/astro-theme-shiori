@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join } from 'node:path'
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import katex from 'katex'
 
@@ -103,7 +105,7 @@ async function mountReflowFixture(page: Page) {
     const withKatexCss = html.replace('</head>', `<style>${KATEX_CSS}</style></head>`)
     const injected = withKatexCss.replace(
       /<div\s+class=(?:"heti"|heti)(?:\s[^>]*)?>/,
-      (match) => `${match}${REFLOW_FIXTURE_HTML}`,
+      match => `${match}${REFLOW_FIXTURE_HTML}`,
     )
     await route.fulfill({ response, body: injected })
   })
@@ -171,7 +173,7 @@ test.describe('Responsive CSS containment for inline KaTeX and raw iframes (WCAG
 
       // Inline KaTeX must keep its math baseline aligned with surrounding text
       const baselineMetrics = await page.evaluate(() => {
-        const results: Record<string, { textBaseline: number; mathBaseline: number; delta: number }> = {}
+        const results: Record<string, { textBaseline: number, mathBaseline: number, delta: number }> = {}
         for (const key of ['short', 'tall']) {
           const paragraph = document.querySelector(`#${key}-baseline-paragraph`)
           const probe = paragraph?.querySelector('.baseline-probe')?.getBoundingClientRect()
@@ -261,4 +263,188 @@ test.describe('Responsive CSS containment for inline KaTeX and raw iframes (WCAG
       expect(codepen.height).toBeGreaterThanOrEqual(300)
     })
   }
+})
+
+function findCompiledPaginationScopeAttr(): string {
+  const astroDir = join(process.cwd(), 'dist', '_astro')
+  if (!existsSync(astroDir)) {
+    return ''
+  }
+  const cssFiles = readdirSync(astroDir).filter(file => file.startsWith('Pagination.') && file.endsWith('.css'))
+  for (const file of cssFiles) {
+    const css = readFileSync(join(astroDir, file), 'utf8')
+    const match = css.match(/\.pagination-inner\[(data-astro-cid-[a-z0-9]+)\]/)
+    if (match) {
+      return match[1]
+    }
+  }
+  return ''
+}
+
+function buildPaginationFixtureHtml(currentPage: number, totalPages: number, scopeAttr: string): string {
+  const s = scopeAttr ? ` ${scopeAttr}` : ''
+  const maxVisible = 5
+  let start = Math.max(1, currentPage - Math.floor(maxVisible / 2))
+  const end = Math.min(totalPages, start + maxVisible - 1)
+  if (end - start + 1 < maxVisible) {
+    start = Math.max(1, end - maxVisible + 1)
+  }
+
+  const visiblePages: number[] = []
+  for (let i = start; i <= end; i++) {
+    visiblePages.push(i)
+  }
+
+  const pageUrl = (p: number) => (p === 1 ? '/en' : `/en/${p}`)
+  const ellipsisHtml = `
+    <div class="pagination-ellipsis-wrapper"${s}>
+      <button type="button" class="pagination-ellipsis" aria-label="Jump to page"${s}>•••</button>
+      <input type="number" class="pagination-input" min="1" max="${totalPages}" placeholder="Go" aria-label="Enter page number"${s} />
+    </div>
+  `
+
+  const leadingHtml = visiblePages[0] > 1
+    ? `<a href="${pageUrl(1)}" class="pagination-page"${s}>1</a>${visiblePages[0] > 2 ? ellipsisHtml : ''}`
+    : ''
+  const middleHtml = visiblePages
+    .map(p => (p === currentPage
+      ? `<span class="pagination-page current" aria-current="page"${s}>${p}</span>`
+      : `<a href="${pageUrl(p)}" class="pagination-page"${s}>${p}</a>`))
+    .join('')
+  const trailingHtml = visiblePages[visiblePages.length - 1] < totalPages
+    ? `${visiblePages[visiblePages.length - 1] < totalPages - 1 ? ellipsisHtml : ''}<a href="${pageUrl(totalPages)}" class="pagination-page"${s}>${totalPages}</a>`
+    : ''
+
+  return `
+    <nav class="pagination" aria-label="Pagination" data-base-url="/en" data-total-pages="${totalPages}"${s}>
+      <div class="pagination-inner"${s}>
+        <a href="${pageUrl(currentPage - 1)}" class="pagination-btn" aria-label="Previous page"${s}>
+          <span class="pagination-arrow" aria-hidden="true"${s}>‹</span>
+          <span class="pagination-text"${s}>Previous</span>
+        </a>
+        <div class="pagination-pages"${s}>
+          ${leadingHtml}
+          ${middleHtml}
+          ${trailingHtml}
+        </div>
+        <a href="${pageUrl(currentPage + 1)}" class="pagination-btn" aria-label="Next page"${s}>
+          <span class="pagination-text"${s}>Next</span>
+          <span class="pagination-arrow" aria-hidden="true"${s}>›</span>
+        </a>
+      </div>
+    </nav>
+  `
+}
+
+async function mountPaginationFixture(page: Page, currentPage: number, totalPages: number) {
+  const scopeAttr = findCompiledPaginationScopeAttr()
+  const paginationHtml = buildPaginationFixtureHtml(currentPage, totalPages, scopeAttr)
+  await page.route('**/en', async (route) => {
+    const response = await route.fetch()
+    const html = await response.text()
+    const injected = html.replace('</section>', `${paginationHtml}</section>`)
+    await route.fulfill({ response, body: injected })
+  })
+  await page.goto(`${BASE_URL}/en`, { waitUntil: 'networkidle' })
+}
+
+test.describe('Pagination flexbox reflow and target size (WCAG 2.2 SC 1.4.10 & SC 2.5.8)', () => {
+  for (const { label, viewport } of [
+    { label: '320x640 reflow viewport', viewport: { width: 320, height: 640 } },
+    { label: '375x640 mobile viewport', viewport: { width: 375, height: 640 } },
+  ]) {
+    for (const { caseLabel, currentPage, totalPages } of [
+      { caseLabel: 'mid-range page 5 of 14', currentPage: 5, totalPages: 14 },
+      { caseLabel: 'three-digit page 50 of 120', currentPage: 50, totalPages: 120 },
+    ]) {
+      test(`reflows ${caseLabel} without overflow or clipping on ${label}`, async ({ page }) => {
+        await page.setViewportSize(viewport)
+        await mountPaginationFixture(page, currentPage, totalPages)
+
+        const collectMetrics = async () => page.evaluate(() => {
+          const controls = Array.from(
+            document.querySelectorAll<HTMLElement>(
+              'nav.pagination .pagination-btn, nav.pagination .pagination-page, nav.pagination .pagination-ellipsis:not(.hidden), nav.pagination .pagination-input.active',
+            ),
+          )
+          return {
+            docScrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            controls: controls.map((el) => {
+              const rect = el.getBoundingClientRect()
+              return {
+                tag: el.tagName.toLowerCase(),
+                className: el.className,
+                text: el.textContent?.trim() ?? '',
+                left: rect.left,
+                right: rect.right,
+                width: rect.width,
+                height: rect.height,
+              }
+            }),
+          }
+        })
+
+        const initial = await collectMetrics()
+        expect(initial.docScrollWidth, 'Document must not overflow horizontally').toBeLessThanOrEqual(initial.innerWidth)
+        expect(initial.controls.length).toBeGreaterThanOrEqual(11)
+
+        for (const control of initial.controls) {
+          expect(control.left, `${control.text || control.className} left must not clip`).toBeGreaterThanOrEqual(-0.5)
+          expect(control.right, `${control.text || control.className} right must not clip`).toBeLessThanOrEqual(viewport.width + 0.5)
+          expect(control.width, `${control.text || control.className} width must meet 24px minimum`).toBeGreaterThanOrEqual(24)
+          expect(control.height, `${control.text || control.className} height must meet 24px minimum`).toBeGreaterThanOrEqual(24)
+        }
+
+        // Activating jump-to-page input must stay focused, visible, >= 24x24px, and unclipped
+        const firstEllipsis = page.locator('nav.pagination .pagination-ellipsis').first()
+        await firstEllipsis.click()
+
+        const activeInput = page.locator('nav.pagination .pagination-input.active')
+        await expect(activeInput).toBeVisible()
+        await expect(activeInput).toBeFocused()
+
+        const afterOpen = await collectMetrics()
+        expect(afterOpen.docScrollWidth, 'Active jump-to-page input must not trigger horizontal overflow').toBeLessThanOrEqual(afterOpen.innerWidth)
+
+        for (const control of afterOpen.controls) {
+          expect(control.left, `Active state: ${control.text || control.className} left must not clip`).toBeGreaterThanOrEqual(-0.5)
+          expect(control.right, `Active state: ${control.text || control.className} right must not clip`).toBeLessThanOrEqual(viewport.width + 0.5)
+          expect(control.width, `Active state: ${control.text || control.className} width must meet 24px minimum`).toBeGreaterThanOrEqual(24)
+          expect(control.height, `Active state: ${control.text || control.className} height must meet 24px minimum`).toBeGreaterThanOrEqual(24)
+        }
+      })
+    }
+  }
+
+  test('preserves single-row layout and vertical side dividers on desktop (1440x900)', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await mountPaginationFixture(page, 5, 14)
+
+    const metrics = await page.evaluate(() => {
+      const pagesEl = document.querySelector<HTMLElement>('nav.pagination .pagination-pages')
+      const pagesStyle = pagesEl ? getComputedStyle(pagesEl) : null
+      const controls = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          'nav.pagination .pagination-btn, nav.pagination .pagination-page, nav.pagination .pagination-ellipsis:not(.hidden)',
+        ),
+      )
+      const centers = controls.map((el) => {
+        const rect = el.getBoundingClientRect()
+        return rect.top + rect.height / 2
+      })
+      return {
+        docScrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        borderLeftWidth: pagesStyle?.borderLeftWidth,
+        borderRightWidth: pagesStyle?.borderRightWidth,
+        maxCenterDelta: Math.max(...centers) - Math.min(...centers),
+      }
+    })
+
+    expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.innerWidth)
+    expect(metrics.borderLeftWidth).toBe('1px')
+    expect(metrics.borderRightWidth).toBe('1px')
+    expect(metrics.maxCenterDelta, 'Desktop pagination controls should align on a single row').toBeLessThanOrEqual(4)
+  })
 })

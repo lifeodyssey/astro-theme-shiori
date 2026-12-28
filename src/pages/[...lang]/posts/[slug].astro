@@ -47,7 +47,7 @@ interface Props {
 const { post, supportedLangs } = Astro.props as Props
 const currentLang = getLangFromLocale(Astro.currentLocale)
 const currentUI = ui[currentLang as keyof typeof ui] ?? {}
-const slug = getPostSlug(post)
+const slug = Astro.params.slug ?? getPostSlug(post)
 const description = getPostDescription(post, 'meta')
 const { Content, headings, remarkPluginFrontmatter } = await render(post)
 const systemCategory = getPostCategory(post)

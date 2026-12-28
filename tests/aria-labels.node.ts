@@ -256,3 +256,52 @@ test('built static HTML outputs localized aria-label attributes for zh, en, and 
     }
   }
 })
+
+test('ui.ts provides localized 404 copy across all locales and 404.astro guards fallback with lang="en"', () => {
+  for (const locale of Object.keys(langMap) as Array<keyof typeof langMap>) {
+    assert.ok(ui[locale].notFoundTitle.trim().length > 0, `ui.${locale}.notFoundTitle should be non-empty`)
+    assert.ok(ui[locale].notFoundDescription.trim().length > 0, `ui.${locale}.notFoundDescription should be non-empty`)
+  }
+
+  assert.equal(ui.zh.notFoundTitle, '页面未找到')
+  assert.equal(ui.zh.notFoundDescription, '您访问的页面不存在或已被移动。')
+  assert.notEqual(ui.zh.notFoundTitle, ui.en.notFoundTitle, 'ui.zh.notFoundTitle should differ from en')
+  assert.notEqual(ui.zh.notFoundDescription, ui.en.notFoundDescription, 'ui.zh.notFoundDescription should differ from en')
+  assert.notEqual(ui.ja.notFoundTitle, ui.en.notFoundTitle, 'ui.ja.notFoundTitle should differ from en')
+  assert.notEqual(ui.ja.notFoundDescription, ui.en.notFoundDescription, 'ui.ja.notFoundDescription should differ from en')
+
+  // Unknown locales fall back to English via getUI
+  assert.equal(getUI('unknown-locale').notFoundTitle, ui.en.notFoundTitle)
+  assert.equal(getUI('unknown-locale').notFoundDescription, ui.en.notFoundDescription)
+
+  const page404Source = readFileSync(resolve(process.cwd(), 'src/pages/404.astro'), 'utf-8')
+  assert.match(page404Source, /import\s+\{[^}]*\bgetUI\b[^}]*\}\s+from\s+'@\/i18n\/ui'/)
+  assert.match(page404Source, /const\s+isFallbackToEnglish\s*=\s*!\(currentLang\s+in\s+ui\)/)
+  assert.match(page404Source, /lang=\{isFallbackToEnglish \? 'en' : undefined\}/)
+  assert.match(page404Source, /\{currentUI\.notFoundTitle\}/)
+  assert.match(page404Source, /\{currentUI\.notFoundDescription\}/)
+  assert.doesNotMatch(page404Source, /<span>PAGE<\/span>/)
+  assert.doesNotMatch(page404Source, /It looks like the page you're looking for/)
+})
+
+test('built dist/404.html renders localized 404 copy matching html lang', () => {
+  const doc = parse(readFileSync(resolve(DIST_DIR, '404.html'), 'utf-8'))
+  const htmlLang = doc.querySelector('html')?.getAttribute('lang') ?? ''
+  assert.ok(htmlLang.length > 0, '404.html should declare a non-empty html lang attribute')
+
+  const matchedLocale = (Object.entries(langMap) as Array<[keyof typeof langMap, readonly string[]]>)
+    .find(([locale, tags]) => locale === htmlLang || tags.includes(htmlLang))?.[0]
+  assert.ok(matchedLocale, `404.html html lang ("${htmlLang}") should match a supported locale in langMap`)
+
+  const expected = ui[matchedLocale]
+  const heading = doc.querySelector('main h1')
+  const description = doc.querySelector('main p')
+
+  assert.equal(heading?.text.trim(), expected.notFoundTitle, '404.html h1 should match localized notFoundTitle')
+  assert.equal(description?.text.trim(), expected.notFoundDescription, '404.html p should match localized notFoundDescription')
+  assert.equal(
+    heading?.closest('[lang]')?.getAttribute('lang'),
+    htmlLang,
+    'supported locale 404.html should inherit html lang rather than emitting a fallback lang attribute',
+  )
+})
