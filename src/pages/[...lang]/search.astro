@@ -1,5 +1,5 @@
 ---
-import { allLocales, base } from '@/config'
+import { allLocales, base, defaultLocale, moreLocales } from '@/config'
 import { getLangFromLocale, getLangRouteParam } from '@/i18n/lang'
 import { ui } from '@/i18n/ui'
 import Layout from '@/layouts/Layout.astro'
@@ -22,7 +22,14 @@ const normalizedBase = normalizeBase(base)
   <!-- Search -->
   <div class="search-container">
     <h1 class="mb-6 text-4.5 c-primary font-bold">{currentUI.search}</h1>
-    <div id="search" data-base={normalizedBase} data-search-label={currentUI.search || 'Search'}></div>
+    <div
+      id="search"
+      data-base={normalizedBase}
+      data-lang={currentLang}
+      data-default-locale={defaultLocale}
+      data-more-locales={moreLocales.join(',')}
+      data-search-label={currentUI.search || 'Search'}
+    ></div>
   </div>
 </Layout>
 
@@ -36,9 +43,17 @@ function initSearchPage() {
   if (!container) {
     return
   }
+  const moreLocales = (container.dataset.moreLocales || '')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean)
   mountPagefindUI(container, {
     element: '#search',
     searchLabel: container.dataset.searchLabel,
+    currentLang: container.dataset.lang,
+    defaultLocale: container.dataset.defaultLocale,
+    moreLocales,
+    basePath: container.dataset.base || '',
   })
 }
 
@@ -79,5 +94,25 @@ initSearchPage()
 
   .search-container .pagefind-ui__result-excerpt {
     color: oklch(var(--un-preset-theme-colors-secondary));
+  }
+
+  .search-container .pagefind-ui .pagefind-ui__result[hidden] {
+    display: none;
+  }
+
+  .search-container .pagefind-ui .pagefind-ui__result .pagefind-ui__result-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+  }
+
+  .search-container .pagefind-ui .pagefind-ui__result-locale {
+    flex-shrink: 0;
+    font-size: 0.6875rem;
+    line-height: 1.2;
+    color: oklch(var(--un-preset-theme-colors-muted));
+    font-variant-numeric: tabular-nums;
   }
 </style>

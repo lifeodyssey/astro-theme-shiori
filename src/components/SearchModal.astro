@@ -13,6 +13,13 @@ const searchConfig = themeConfig.search
 const aiSearchConfig = searchConfig?.aiSearch
 const aiEndpoint = normalizeAiSearchEndpoint(aiSearchConfig?.endpoint)
 const isAiSearchActive = searchConfig?.provider === 'ai-search' && Boolean(aiEndpoint)
+let configuredSiteOrigin = ''
+try {
+  configuredSiteOrigin = themeConfig.site.url ? new URL(themeConfig.site.url).origin : ''
+}
+catch {
+  configuredSiteOrigin = ''
+}
 const aiSearchPayload = isAiSearchActive
   ? JSON.stringify({
       endpoint: aiEndpoint,
@@ -20,6 +27,7 @@ const aiSearchPayload = isAiSearchActive
       timeoutMs: aiSearchConfig?.timeoutMs ?? 5000,
       fallbackToPagefind: aiSearchConfig?.fallbackToPagefind ?? true,
       fallbackOnEmpty: aiSearchConfig?.fallbackOnEmpty ?? true,
+      siteOrigins: configuredSiteOrigin ? [configuredSiteOrigin] : [],
       currentLang,
       defaultLocale,
       moreLocales,
@@ -64,6 +72,9 @@ const closeLabel = currentUI.ariaClose
       id="search-container"
       class="modal-results"
       data-base={normalizedBase}
+      data-lang={currentLang}
+      data-default-locale={defaultLocale}
+      data-more-locales={moreLocales.join(',')}
       data-placeholder={inputPlaceholder}
       data-search-label={currentUI.search || 'Search'}
       data-ai-search={aiSearchPayload}
@@ -216,6 +227,7 @@ interface AiSearchDatasetConfig {
   timeoutMs: number
   fallbackToPagefind: boolean
   fallbackOnEmpty: boolean
+  siteOrigins?: string[]
   currentLang: string
   defaultLocale: string
   moreLocales: string[]
@@ -261,6 +273,7 @@ async function initAiSearch(modal: HTMLDialogElement, container: HTMLElement, to
       fallbackToPagefind: parsed.fallbackToPagefind,
       fallbackOnEmpty: parsed.fallbackOnEmpty,
       basePath: container.dataset.base || '',
+      siteOrigins: parsed.siteOrigins,
       currentLang: parsed.currentLang,
       defaultLocale: parsed.defaultLocale,
       moreLocales: parsed.moreLocales,
@@ -310,6 +323,10 @@ async function initPagefind(modal: HTMLDialogElement, token: number) {
   if (container.childElementCount === 0) {
     const placeholder = container.dataset.placeholder || 'Type to search...'
     const searchLabel = container.dataset.searchLabel || 'Search'
+    const moreLocales = (container.dataset.moreLocales || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean)
 
     // Pagefind UI mounts its own input synchronously or on the next tick.
     // Adopt our localized aria-label and librarian-note placeholder.
@@ -317,6 +334,10 @@ async function initPagefind(modal: HTMLDialogElement, token: number) {
       element: '#search-container',
       placeholder,
       searchLabel,
+      currentLang: container.dataset.lang,
+      defaultLocale: container.dataset.defaultLocale,
+      moreLocales,
+      basePath,
     })
     if (!mounted) {
       setModalStatus(modal, 'error')

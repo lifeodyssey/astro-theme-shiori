@@ -1,3 +1,5 @@
+import { collapseAndRankSearchResults } from './multilingual-search'
+
 export const DEFAULT_AI_SEARCH_MAX_RESULTS = 8
 export const DEFAULT_AI_SEARCH_TIMEOUT_MS = 5000
 export const MIN_AI_SEARCH_TIMEOUT_MS = 500
@@ -54,6 +56,7 @@ export interface AiSearchResult {
   excerpt: string
   score: number
   locale: string
+  langBadge?: string | null
 }
 
 export interface AskAiSource extends AiSearchResult {
@@ -68,9 +71,11 @@ export interface AskAiNormalizedSources {
 
 export interface NormalizeAiSearchOptions {
   currentLang: string
+  query?: string
   defaultLocale?: string
   moreLocales?: readonly string[]
   basePath?: string
+  siteOrigins?: readonly string[]
   maxResults?: number
 }
 
@@ -367,9 +372,28 @@ function normalizeChunk(
   }
 }
 
+function extractPayloadSearchQuery(payload: unknown): string {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return ''
+  }
+  const obj = payload as Record<string, unknown>
+  if (obj.result && typeof obj.result === 'object') {
+    const result = obj.result as Record<string, unknown>
+    if (typeof result.search_query === 'string') {
+      return result.search_query
+    }
+  }
+  if (typeof obj.search_query === 'string') {
+    return obj.search_query
+  }
+  return ''
+}
+
 /**
- * Normalize and rank `/search` chunks: filters noise & unsafe URLs, deduplicates
- * keeping the highest score, prioritizes `currentLang`, and sorts by score desc.
+ * Normalize and rank `/search` chunks: filters noise & unsafe URLs, collapses
+ * same-slug translations via canonicalPath, picks the preferred language
+ * variant (with query-script override only for explicit non-Latin scripts),
+ * and sorts strictly by pure group relevance score (NO soft boost).
  */
 export function normalizeAiSearchResults(
   payload: unknown,
@@ -377,41 +401,41 @@ export function normalizeAiSearchResults(
 ): AiSearchResult[] {
   const {
     currentLang,
+    query,
     defaultLocale = 'zh',
     moreLocales = ['en', 'ja'],
     basePath = '',
+    siteOrigins,
     maxResults = DEFAULT_AI_SEARCH_MAX_RESULTS,
   } = options
 
   const chunks = extractRawChunks(payload)
-  const deduped = new Map<string, AiSearchResult>()
+  const normalizedChunks: AiSearchResult[] = []
 
   for (const chunk of chunks) {
     const normalized = normalizeChunk(chunk, defaultLocale, moreLocales, basePath)
-    if (!normalized) {
-      continue
-    }
-    const existing = deduped.get(normalized.dedupeKey)
-    if (
-      !existing
-      || normalized.result.score > existing.score
-      || (normalized.result.score === existing.score && normalized.result.excerpt.length > existing.excerpt.length)
-    ) {
-      deduped.set(normalized.dedupeKey, normalized.result)
+    if (normalized) {
+      normalizedChunks.push(normalized.result)
     }
   }
 
-  const results = Array.from(deduped.values())
-  results.sort((a, b) => {
-    const aMatchesLocale = a.locale === currentLang ? 0 : 1
-    const bMatchesLocale = b.locale === currentLang ? 0 : 1
-    if (aMatchesLocale !== bMatchesLocale) {
-      return aMatchesLocale - bMatchesLocale
-    }
-    return b.score - a.score
+  const effectiveQuery = query !== undefined ? query : extractPayloadSearchQuery(payload)
+  const collapsed = collapseAndRankSearchResults(normalizedChunks, {
+    query: effectiveQuery,
+    currentLang,
+    defaultLocale,
+    moreLocales,
+    basePath,
+    siteOrigins,
+    maxResults,
   })
 
-  return results.slice(0, Math.max(1, maxResults))
+  return collapsed.map(entry => ({
+    ...entry.item,
+    score: entry.groupScore,
+    locale: entry.lang,
+    langBadge: entry.langBadge,
+  }))
 }
 
 /**

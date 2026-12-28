@@ -248,8 +248,23 @@ html.dark .search-modal {
 .search-modal .pagefind-ui .pagefind-ui__result:focus-within {
   background: var(--sm-row-hover);
 }
-.search-modal .pagefind-ui .pagefind-ui__result-inner { padding: 0; }
-.search-modal .pagefind-ui .pagefind-ui__result-title { margin: 0 0 0.1875rem; }
+.search-modal .pagefind-ui .pagefind-ui__result[hidden] {
+  display: none;
+}
+.search-modal .pagefind-ui .pagefind-ui__result .pagefind-ui__result-inner {
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+.search-modal .pagefind-ui .pagefind-ui__result .pagefind-ui__result-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0 0 0.1875rem;
+}
 
 /* Title link — serif, typographic; :link/:visited covered so the
    browser's default purple-blue for visited links cannot leak through. */
@@ -258,13 +273,22 @@ html.dark .search-modal {
 .search-modal .pagefind-ui .pagefind-ui__result-link:visited,
 .search-modal .pagefind-ui .pagefind-ui__result-link:any-link {
   display: block;
+  min-width: 0;
   font-family: var(--at-font-serif, ui-serif, Georgia, serif);
   font-size: 0.9375rem;
   font-weight: 500;
   line-height: 1.4;
   color: var(--sm-fg);
   text-decoration: none;
+  overflow-wrap: anywhere;
   transition: color 120ms;
+}
+.search-modal .pagefind-ui .pagefind-ui__result-locale {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: var(--sm-fg-muted);
+  font-variant-numeric: tabular-nums;
 }
 .search-modal .pagefind-ui .pagefind-ui__result-link:hover,
 .search-modal .pagefind-ui .pagefind-ui__result-link:focus-visible {
@@ -276,9 +300,11 @@ html.dark .search-modal {
 
 .search-modal .pagefind-ui .pagefind-ui__result-excerpt {
   margin: 0;
+  min-width: 0;
   font-size: 0.8125rem;
   line-height: 1.6;
   color: var(--sm-fg-soft);
+  overflow-wrap: anywhere;
 }
 
 /* Sub-results (Pagefind's grouped sections) — kept slightly indented.

@@ -5,6 +5,7 @@ import {
   createSearchResultCache,
   DEFAULT_AI_SEARCH_MAX_RESULTS,
   DEFAULT_AI_SEARCH_TIMEOUT_MS,
+  isNoiseSearchUrl,
   MIN_AI_SEARCH_TIMEOUT_MS,
   normalizeAiSearchResults,
   normalizeSearchQuery,
@@ -12,6 +13,7 @@ import {
   stripMarkdownAndHtml,
   validateSafeHttpUrl,
 } from '@/utils/ai-search'
+import { collapseAndRankSearchResults, formatLanguageBadge } from '@/utils/multilingual-search'
 import { ensureStylesheet } from '@/utils/stylesheet'
 
 export interface MountAiSearchOptions {
@@ -21,6 +23,7 @@ export interface MountAiSearchOptions {
   fallbackToPagefind: boolean
   fallbackOnEmpty: boolean
   basePath: string
+  siteOrigins?: string[]
   currentLang: string
   defaultLocale: string
   moreLocales: string[]
@@ -42,8 +45,12 @@ interface PagefindCoreResultData {
 
 interface PagefindCoreApi {
   init?: () => Promise<void>
+  destroy?: () => Promise<void>
   search: (query: string) => Promise<{
-    results: Array<{ data: () => Promise<PagefindCoreResultData> }>
+    results: Array<{
+      score?: number
+      data: () => Promise<PagefindCoreResultData>
+    }>
   }>
 }
 
@@ -53,11 +60,14 @@ interface AiSearchController {
   cleanup: () => void
 }
 
+const MIN_PAGEFIND_FALLBACK_CANDIDATES = 24
+
 const searchCache = createSearchResultCache<AiSearchResult[]>()
 const mountedControllers = new WeakMap<HTMLElement, AiSearchController>()
 const activeCleanups = new Set<() => void>()
 
 let pagefindCorePromise: Promise<PagefindCoreApi> | null = null
+let pagefindCoreKey = ''
 let beforeSwapListenerBound = false
 
 export function ensureAiSearchStylesheet(): Promise<boolean> {
@@ -78,15 +88,35 @@ function bindBeforeSwapCleanup() {
   document.addEventListener('astro:before-swap', cleanupAllAiSearchControllers)
 }
 
+function getDocumentLangKey(): string {
+  if (typeof document === 'undefined') {
+    return ''
+  }
+  return (document.documentElement.getAttribute('lang') || '').trim().toLowerCase()
+}
+
 function loadPagefindCore(basePath: string): Promise<PagefindCoreApi> {
-  if (pagefindCorePromise) {
+  const normalizedBase = basePath.trim().replace(/\/+$/, '')
+  const nextKey = `${normalizedBase}::${getDocumentLangKey()}`
+
+  if (pagefindCorePromise && pagefindCoreKey === nextKey) {
     return pagefindCorePromise
   }
 
-  const normalizedBase = basePath.trim().replace(/\/+$/, '')
+  const previousPromise = pagefindCorePromise
   const moduleUrl = `${normalizedBase}/pagefind/pagefind.js`
 
-  const promise = (import(/* @vite-ignore */ moduleUrl) as Promise<PagefindCoreApi>).then(async (mod) => {
+  const promise = (async () => {
+    if (previousPromise) {
+      try {
+        const previous = await previousPromise
+        await previous.destroy?.()
+      }
+      catch {
+        // Ignore cleanup failure from an earlier language session.
+      }
+    }
+    const mod = await (import(/* @vite-ignore */ moduleUrl) as Promise<PagefindCoreApi>)
     if (!mod || typeof mod.search !== 'function') {
       throw new Error('Invalid Pagefind module')
     }
@@ -94,15 +124,33 @@ function loadPagefindCore(basePath: string): Promise<PagefindCoreApi> {
       await mod.init()
     }
     return mod
-  })
+  })()
 
+  pagefindCoreKey = nextKey
   pagefindCorePromise = promise
   promise.catch(() => {
     if (pagefindCorePromise === promise) {
       pagefindCorePromise = null
+      pagefindCoreKey = ''
     }
   })
   return promise
+}
+
+function resolveClientSiteOrigins(configured?: readonly string[]): string[] {
+  const origins = new Set<string>()
+  if (configured) {
+    for (const origin of configured) {
+      const trimmed = origin.trim()
+      if (trimmed) {
+        origins.add(trimmed)
+      }
+    }
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    origins.add(window.location.origin)
+  }
+  return Array.from(origins)
 }
 
 function createMagnifierIcon(): SVGSVGElement {
@@ -288,10 +336,13 @@ export function mountAiSearchUI(
       link.textContent = item.title
       header.appendChild(link)
 
-      if (item.locale && item.locale !== options.currentLang) {
+      const badgeText = item.langBadge !== undefined
+        ? item.langBadge
+        : formatLanguageBadge(item.locale, options.currentLang)
+      if (badgeText) {
         const badge = document.createElement('span')
         badge.className = 'ai-search-result-locale'
-        badge.textContent = item.locale.toUpperCase()
+        badge.textContent = badgeText
         header.appendChild(badge)
       }
 
@@ -321,29 +372,54 @@ export function mountAiSearchUI(
       }
 
       const maxResults = Math.max(1, options.maxResults || DEFAULT_AI_SEARCH_MAX_RESULTS)
+      const localeCount = 1 + options.moreLocales.length
+      const fetchLimit = Math.max(maxResults * localeCount, MIN_PAGEFIND_FALLBACK_CANDIDATES)
+      const rawEntries = search.results.slice(0, fetchLimit)
       const rawData = await Promise.all(
-        search.results.slice(0, maxResults).map(entry => entry.data()),
+        rawEntries.map(async (entry, index) => ({
+          data: await entry.data(),
+          score: typeof entry.score === 'number' && Number.isFinite(entry.score)
+            ? entry.score
+            : (rawEntries.length - index),
+        })),
       )
       if (disposed || seq !== requestSeq) {
         return
       }
 
-      const items: AiSearchResult[] = []
-      for (const data of rawData) {
+      const candidates: AiSearchResult[] = []
+      for (const { data, score } of rawData) {
         const safeUrl = resolvePagefindUrl(data.url)
-        if (!safeUrl) {
+        if (!safeUrl || isNoiseSearchUrl(safeUrl)) {
           continue
         }
         const title = stripMarkdownAndHtml(data.meta?.title) || safeUrl
         const excerpt = stripMarkdownAndHtml(data.excerpt)
-        items.push({
+        candidates.push({
           url: safeUrl,
           title,
           excerpt,
-          score: 0,
-          locale: options.currentLang,
+          score,
+          locale: options.defaultLocale,
         })
       }
+
+      const collapsed = collapseAndRankSearchResults(candidates, {
+        query,
+        currentLang: options.currentLang,
+        defaultLocale: options.defaultLocale,
+        moreLocales: options.moreLocales,
+        basePath: options.basePath,
+        siteOrigins: resolveClientSiteOrigins(options.siteOrigins),
+        maxResults,
+      })
+
+      const items: AiSearchResult[] = collapsed.map(entry => ({
+        ...entry.item,
+        score: entry.groupScore,
+        locale: entry.lang,
+        langBadge: entry.langBadge,
+      }))
 
       renderResults(items, 'pagefind')
     }
@@ -443,10 +519,12 @@ export function mountAiSearchUI(
     }
 
     const results = normalizeAiSearchResults(payload, {
+      query: trimmed,
       currentLang: options.currentLang,
       defaultLocale: options.defaultLocale,
       moreLocales: options.moreLocales,
       basePath: options.basePath,
+      siteOrigins: resolveClientSiteOrigins(options.siteOrigins),
       maxResults: options.maxResults,
     })
 
