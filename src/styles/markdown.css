@@ -108,7 +108,19 @@ html.dark .heti pre span {
   --at-apply: 'text-[var(--shiki-dark)]!';
 }
 .heti .code-block-wrapper {
-  --at-apply: 'my-6 relative';
+  --at-apply: 'my-6 relative overflow-hidden uno-round-border border-secondary/12 bg-secondary/5';
+}
+.heti .code-block-header {
+  --at-apply: 'flex items-center justify-between gap-2 border-b border-b-secondary/12 border-b-solid px-4 py-1.5';
+}
+.heti .code-block-lang {
+  --at-apply: 'font-mono text-xs c-muted select-none';
+}
+.heti .code-block-wrapper > pre {
+  --at-apply: 'm-0 rounded-t-none border-none bg-transparent!';
+}
+.heti .code-block-wrapper > pre:focus-visible {
+  outline-offset: -2px;
 }
 .heti :is(h1, h2, h3, h4, h5, h6, .code-block-wrapper) + .code-block-wrapper {
   --at-apply: 'mt-4';

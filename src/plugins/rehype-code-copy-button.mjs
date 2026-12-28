@@ -63,6 +63,31 @@ export function rehypeCodeCopyButton(options = {}) {
 
       node._hasCopyButton = true
 
+      const rawLang = node.properties?.['data-language'] ?? node.properties?.dataLanguage
+      const lang = typeof rawLang === 'string' ? rawLang.trim() : ''
+      const displayLang = lang && lang.toLowerCase() !== 'plaintext' ? lang : ''
+
+      const headerChildren = []
+      if (displayLang) {
+        headerChildren.push({
+          type: 'element',
+          tagName: 'span',
+          properties: { className: ['code-block-lang'] },
+          children: [{ type: 'text', value: displayLang }],
+        })
+      }
+
+      headerChildren.push({
+        type: 'element',
+        tagName: 'button',
+        properties: {
+          'className': ['code-copy-button'],
+          'type': 'button',
+          'aria-label': copyLabel,
+        },
+        children: [copyIcon, checkIcon],
+      })
+
       parent.children[index] = {
         type: 'element',
         tagName: 'div',
@@ -70,13 +95,12 @@ export function rehypeCodeCopyButton(options = {}) {
         children: [
           {
             type: 'element',
-            tagName: 'button',
+            tagName: 'div',
             properties: {
-              'className': ['code-copy-button'],
-              'type': 'button',
-              'aria-label': copyLabel,
+              'className': ['code-block-header'],
+              'data-pagefind-ignore': '',
             },
-            children: [copyIcon, checkIcon],
+            children: headerChildren,
           },
           node,
         ],

@@ -78,7 +78,7 @@ async function handleCodeCopyClick(e: MouseEvent) {
     return
   }
 
-  const text = button.parentElement?.querySelector('pre > code')?.textContent
+  const text = button.closest('.code-block-wrapper')?.querySelector('pre > code')?.textContent
   if (!text) {
     return
   }

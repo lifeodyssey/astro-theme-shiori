@@ -150,14 +150,9 @@ html.reduce-motion .zoom-close {
 
 /* Code Copy Button >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> */
 .code-copy-button {
-  --at-apply: 'absolute right-2.2 top-2.2 z-99 grid aspect-square w-8 cursor-pointer place-items-center uno-round-border';
-  --at-apply: 'border-secondary/15 bg-background c-secondary/80 op-0 hover:(border-primary/15 c-primary/80)';
-  transition: opacity 0.15s ease-out, background-color 0.15s ease-out;
-}
-.code-block-wrapper:hover .code-copy-button,
-.code-block-wrapper:focus-within .code-copy-button,
-.code-copy-button:focus-visible {
-  --at-apply: 'op-100';
+  --at-apply: 'ml-auto grid aspect-square w-8 shrink-0 cursor-pointer place-items-center uno-round-border';
+  --at-apply: 'border-secondary/15 bg-background/70 c-secondary/80 hover:(border-primary/20 bg-background c-primary)';
+  transition: color 0.15s ease-out, border-color 0.15s ease-out, background-color 0.15s ease-out;
 }
 .icon-copy,
 .icon-check {
@@ -167,7 +162,7 @@ html.reduce-motion .zoom-close {
   --at-apply: 'op-0';
 }
 .code-copy-button.copied {
-  --at-apply: 'border-none bg-emerald-600 c-background';
+  --at-apply: 'border-transparent bg-emerald-600 c-background';
 }
 html.dark .code-copy-button.copied {
   --at-apply: 'bg-emerald-500';
