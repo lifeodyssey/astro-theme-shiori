@@ -894,4 +894,94 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
       }
     }
   })
+
+  test('(h) R4-F1 & R4-F2: mobile sheet keyboard guard blocks PageUp/PageDown in input and buttons while preserving typing and native Space button activation', async ({ page }) => {
+    let chatCalls = 0
+    activeApiHandler = async (req, res) => {
+      if (req.url === '/chat/completions') {
+        chatCalls++
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({
+          choices: [{ message: { content: 'Answer from mock [1].' } }],
+          chunks: [
+            {
+              score: 0.95,
+              text: 'Mock snippet.',
+              item: { key: 'https://example.com/en/about/', metadata: { title: 'About' } },
+            },
+          ],
+        }))
+        return
+      }
+      res.statusCode = 404
+      res.end()
+    }
+
+    await page.setViewportSize({ width: 720, height: 700 })
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+    await page.evaluate(() => {
+      document.body.style.minHeight = '2600px'
+      window.scrollTo(0, 0)
+    })
+
+    // Open mobile sheet and wait for requestAnimationFrame autofocus to settle on input
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+    await expect(page.locator('#ask-ai-scrim')).toBeVisible()
+    await expect(page.locator('#ask-ai-input')).toBeFocused()
+
+    // 1. Real typing with Space inside .ask-ai-input succeeds without scrolling background
+    await page.keyboard.type('hello world')
+    await expect(page.locator('#ask-ai-input')).toHaveValue('hello world')
+    expect(await page.evaluate(() => window.scrollY), 'typing in input keeps scrollY === 0').toBe(0)
+
+    // 2. R4-F1: Real PageDown / PageUp while focused in single-line .ask-ai-input does NOT scroll background
+    await page.keyboard.press('PageDown')
+    await page.waitForTimeout(80)
+    expect(await page.evaluate(() => window.scrollY), 'PageDown in input keeps scrollY === 0').toBe(0)
+    await page.keyboard.press('PageUp')
+    await page.waitForTimeout(80)
+    expect(await page.evaluate(() => window.scrollY), 'PageUp in input keeps scrollY === 0').toBe(0)
+
+    // 3. R4-F2: Focus send button and press real Space -> triggers 1 /chat/completions call, scrollY === 0
+    await page.locator('#ask-ai-send').focus()
+    await expect(page.locator('#ask-ai-send')).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(page.locator('#ask-ai-answer')).toContainText('Answer from mock')
+    expect(chatCalls, 'Space on send button sends exactly 1 /chat/completions request').toBe(1)
+    expect(await page.evaluate(() => window.scrollY), 'Space on send button keeps scrollY === 0').toBe(0)
+
+    // 4. R4-F2: Focus close button and press real Space -> closes sheet, scrollY === 0
+    await page.locator('#ask-ai-close').focus()
+    await expect(page.locator('#ask-ai-close')).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(page.locator('#ask-ai-panel')).toBeHidden()
+    await expect(page.locator('#ask-ai-root')).toHaveAttribute('data-open', 'false')
+    await expect(page.locator('#ask-ai-fab')).toHaveAttribute('aria-expanded', 'false')
+    expect(await page.evaluate(() => window.scrollY), 'Space on close button keeps scrollY === 0').toBe(0)
+
+    // 5. Re-open, focus close button and press real PageDown -> background scroll remains locked
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+    await expect(page.locator('#ask-ai-input')).toBeFocused()
+    await page.locator('#ask-ai-close').focus()
+    await expect(page.locator('#ask-ai-close')).toBeFocused()
+    await page.keyboard.press('PageDown')
+    await page.waitForTimeout(80)
+    expect(await page.evaluate(() => window.scrollY), 'PageDown on close button keeps scrollY === 0').toBe(0)
+
+    // Close, scroll down to 300px, re-open, and verify PageUp in input does not scroll up either
+    await page.keyboard.press('Space')
+    await expect(page.locator('#ask-ai-panel')).toBeHidden()
+    await page.evaluate(() => window.scrollTo(0, 300))
+    const scrolledStart = await page.evaluate(() => window.scrollY)
+    expect(scrolledStart).toBeGreaterThanOrEqual(250)
+
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+    await expect(page.locator('#ask-ai-input')).toBeFocused()
+    await page.keyboard.press('PageUp')
+    await page.waitForTimeout(80)
+    expect(await page.evaluate(() => window.scrollY), 'PageUp in input from non-zero scrollY keeps background fixed').toBe(scrolledStart)
+  })
 })

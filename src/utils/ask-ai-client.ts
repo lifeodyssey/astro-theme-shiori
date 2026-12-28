@@ -200,23 +200,62 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     'ArrowUp',
     'ArrowDown',
   ])
+  const PAGE_SCROLL_KEYS = new Set(['PageUp', 'PageDown'])
+  const SPACE_ACTIVATED_CONTROL_SELECTOR = [
+    'button',
+    'summary',
+    'input[type="button"]',
+    'input[type="submit"]',
+    'input[type="reset"]',
+    'input[type="checkbox"]',
+    'input[type="radio"]',
+    '[role="button"]',
+    '[role="checkbox"]',
+    '[role="switch"]',
+  ].join(', ')
+  const NON_TEXT_INPUT_TYPES = new Set([
+    'button',
+    'submit',
+    'reset',
+    'checkbox',
+    'radio',
+    'file',
+    'image',
+    'color',
+    'range',
+    'hidden',
+  ])
 
   const isMobileSheetVisible = () => isOpen && getComputedStyle(scrim).display !== 'none'
+
+  const canElementScrollVertically = (el: HTMLElement, deltaY: number): boolean => {
+    if (el.scrollHeight <= el.clientHeight) {
+      return false
+    }
+    if (deltaY < 0) {
+      return el.scrollTop > 0
+    }
+    if (deltaY > 0) {
+      return el.scrollTop + el.clientHeight < el.scrollHeight - 1
+    }
+    return true
+  }
 
   const canScrollPanelBody = (target: EventTarget | null, deltaY: number): boolean => {
     if (!(target instanceof Node) || !bodyEl.contains(target)) {
       return false
     }
-    if (bodyEl.scrollHeight <= bodyEl.clientHeight) {
-      return false
+    return canElementScrollVertically(bodyEl, deltaY)
+  }
+
+  const getKeyScrollDirection = (event: KeyboardEvent): number => {
+    if (event.key === 'PageUp' || event.key === 'Home' || event.key === 'ArrowUp') {
+      return -1
     }
-    if (deltaY < 0) {
-      return bodyEl.scrollTop > 0
+    if (event.key === ' ' || event.key === 'Spacebar') {
+      return event.shiftKey ? -1 : 1
     }
-    if (deltaY > 0) {
-      return bodyEl.scrollTop + bodyEl.clientHeight < bodyEl.scrollHeight - 1
-    }
-    return true
+    return 1
   }
 
   const detachScrollGuard = () => {
@@ -252,19 +291,44 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     }, { passive: false, signal: guard.signal })
 
     window.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return
+      }
       if (!isMobileSheetVisible() || !SCROLL_LOCK_KEYS.has(event.key)) {
         return
       }
-      const active = document.activeElement
-      const inEditable = active instanceof HTMLElement && (
-        active.tagName === 'INPUT'
-        || active.tagName === 'TEXTAREA'
-        || active.isContentEditable
-      )
-      if (inEditable) {
+      const target = event.target instanceof Element
+        ? event.target
+        : (document.activeElement instanceof Element ? document.activeElement : null)
+      const direction = getKeyScrollDirection(event)
+      const isSpaceKey = event.key === ' ' || event.key === 'Spacebar'
+
+      // Preserve native Space activation on buttons/checkboxes/switches/summary
+      if (isSpaceKey && !event.shiftKey && target?.closest(SPACE_ACTIVATED_CONTROL_SELECTOR)) {
         return
       }
-      if (active instanceof Node && bodyEl.contains(active) && bodyEl.scrollHeight > bodyEl.clientHeight) {
+
+      // Single-line text inputs: keep typing & caret keys, but block PageUp/PageDown
+      // which single-line <input> does not consume and Chromium bubbles to page scroll.
+      if (target instanceof HTMLInputElement && !NON_TEXT_INPUT_TYPES.has(target.type.toLowerCase())) {
+        if (!PAGE_SCROLL_KEYS.has(event.key)) {
+          return
+        }
+        event.preventDefault()
+        return
+      }
+
+      // Multi-line textarea / contenteditable: keep typing & caret keys, and allow
+      // PageUp/PageDown only when that editable control can itself scroll in direction.
+      if (target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)) {
+        if (!PAGE_SCROLL_KEYS.has(event.key) || canElementScrollVertically(target, direction)) {
+          return
+        }
+        event.preventDefault()
+        return
+      }
+
+      if (canScrollPanelBody(target, direction)) {
         return
       }
       event.preventDefault()
