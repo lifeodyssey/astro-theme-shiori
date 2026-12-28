@@ -83,10 +83,13 @@ const skipToContentLabel = currentUI.ariaSkipToContent
       'lg:(block max-w-none mx-0 p-0 overflow-x-visible)',
     ]}
   >
-    <a href="#main-content" class="skip-link">
+    <a href="#main-content" class="skip-link" data-pagefind-ignore>
       {skipToContentLabel}
     </a>
-    <div class="site-rail lg:uno-desktop-rail max-lg:(grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2.5) lg:after:(mt-auto content-empty)">
+    <div
+      class="site-rail lg:uno-desktop-rail max-lg:(grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2.5) lg:after:(mt-auto content-empty)"
+      data-pagefind-ignore
+    >
       <Header />
       <Navbar />
       <Button supportedLangs={supportedLangs} />
@@ -116,6 +119,75 @@ const skipToContentLabel = currentUI.ariaSkipToContent
       import { initListViewTransitions } from '@/utils/list-view-transition'
 
       initListViewTransitions()
+
+      function initDesktopFooterHeightSync() {
+        const win = window as Window & { __retypesetFooterSyncInitialized?: boolean }
+        if (win.__retypesetFooterSyncInitialized) {
+          return
+        }
+        win.__retypesetFooterSyncInitialized = true
+
+        const desktopQuery = window.matchMedia('(min-width: 1024px)')
+        let footerObserver: ResizeObserver | null = null
+
+        const disconnectFooterObserver = () => {
+          footerObserver?.disconnect()
+          footerObserver = null
+        }
+
+        const clearFooterHeight = () => {
+          document.documentElement.style.removeProperty('--footer-height')
+        }
+
+        const updateFooterHeight = (footer: Element) => {
+          if (!desktopQuery.matches) {
+            clearFooterHeight()
+            return
+          }
+
+          const height = footer.getBoundingClientRect().height
+          if (height > 0) {
+            document.documentElement.style.setProperty('--footer-height', `${height}px`)
+          }
+        }
+
+        const syncDesktopFooterHeight = () => {
+          disconnectFooterObserver()
+
+          if (!desktopQuery.matches) {
+            clearFooterHeight()
+            return
+          }
+
+          const footer = document.querySelector('body > footer')
+          if (!footer) {
+            clearFooterHeight()
+            return
+          }
+
+          updateFooterHeight(footer)
+
+          if (typeof ResizeObserver !== 'undefined') {
+            footerObserver = new ResizeObserver(() => {
+              updateFooterHeight(footer)
+            })
+            footerObserver.observe(footer)
+          }
+
+          document.fonts?.ready.then(() => {
+            if (footer.isConnected && desktopQuery.matches) {
+              updateFooterHeight(footer)
+            }
+          })
+        }
+
+        syncDesktopFooterHeight()
+        document.addEventListener('astro:page-load', syncDesktopFooterHeight)
+        document.addEventListener('astro:before-swap', disconnectFooterObserver)
+        desktopQuery.addEventListener('change', syncDesktopFooterHeight)
+      }
+
+      initDesktopFooterHeightSync()
     </script>
   </body>
 </html>
