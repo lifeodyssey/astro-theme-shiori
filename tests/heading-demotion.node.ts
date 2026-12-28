@@ -208,3 +208,174 @@ test('full markdown pipeline keeps about page h1 intact', async () => {
     ],
   )
 })
+
+test('strips bare # and ## headings before demotion and slugging without falsely demoting h2', async () => {
+  const markdown = [
+    '# ',
+    '',
+    '## ',
+    '',
+    '## Real Section',
+    '',
+    '### Real Subsection',
+  ].join('\n')
+
+  const { doc, headings } = await renderMarkdown(markdown, '/repo/content/posts/stray-headings.md')
+
+  const renderedTags = doc.querySelectorAll('h1, h2, h3, h4, h5, h6').map(el => ({
+    tag: el.tagName.toLowerCase(),
+    id: el.getAttribute('id'),
+    text: el.text.trim(),
+  }))
+
+  assert.deepEqual(renderedTags, [
+    { tag: 'h2', id: 'real-section', text: 'Real Section' },
+    { tag: 'h3', id: 'real-subsection', text: 'Real Subsection' },
+  ])
+
+  assert.deepEqual(
+    headings.map(h => ({ depth: h.depth, slug: h.slug, text: h.text })),
+    [
+      { depth: 2, slug: 'real-section', text: 'Real Section' },
+      { depth: 3, slug: 'real-subsection', text: 'Real Subsection' },
+    ],
+  )
+})
+
+test('strips whitespace-only headings, empty nested wrapper headings, and consecutive empty headings', () => {
+  const tree = {
+    type: 'root',
+    children: [
+      {
+        type: 'element',
+        tagName: 'h1',
+        properties: {},
+        children: [{ type: 'text', value: '   \t\n  ' }],
+      },
+      {
+        type: 'element',
+        tagName: 'h2',
+        properties: {},
+        children: [],
+      },
+      {
+        type: 'element',
+        tagName: 'h3',
+        properties: {},
+        children: [
+          {
+            type: 'element',
+            tagName: 'span',
+            properties: {},
+            children: [{ type: 'text', value: '   ' }],
+          },
+        ],
+      },
+      {
+        type: 'element',
+        tagName: 'h2',
+        properties: {},
+        children: [{ type: 'text', value: 'Kept Heading' }],
+      },
+    ],
+  }
+
+  rehypeDemoteHeadings()(tree, { path: '/repo/content/posts/whitespace.md' })
+
+  assert.equal(tree.children.length, 1)
+  assert.equal(tree.children[0].tagName, 'h2')
+  assert.equal((tree.children[0].children[0] as any).value, 'Kept Heading')
+})
+
+test('strips empty headings on about pages while preserving valid about h1', async () => {
+  const markdown = [
+    '# About Me',
+    '',
+    '## ',
+    '',
+    '## Contact',
+  ].join('\n')
+
+  const { doc, headings } = await renderMarkdown(markdown, '/repo/content/about/en.md')
+
+  assert.deepEqual(
+    doc.querySelectorAll('h1, h2, h3, h4, h5, h6').map(el => ({
+      tag: el.tagName.toLowerCase(),
+      id: el.getAttribute('id'),
+    })),
+    [
+      { tag: 'h1', id: 'about-me' },
+      { tag: 'h2', id: 'contact' },
+    ],
+  )
+  assert.deepEqual(
+    headings.map(h => ({ depth: h.depth, slug: h.slug })),
+    [
+      { depth: 1, slug: 'about-me' },
+      { depth: 2, slug: 'contact' },
+    ],
+  )
+})
+
+test('preserves valid headings containing inline code, images, or math elements', async () => {
+  const markdown = [
+    '## `Array.prototype.map`',
+    '',
+    '## ![Architecture Diagram](/images/arch.png)',
+  ].join('\n')
+
+  const { doc } = await renderMarkdown(markdown, '/repo/content/posts/inline-elements.md')
+
+  const headingEls = doc.querySelectorAll('h2')
+  assert.equal(headingEls.length, 2)
+  assert.equal(headingEls[0].querySelector('code')?.text, 'Array.prototype.map')
+  assert.equal(headingEls[1].querySelector('img')?.getAttribute('alt'), 'Architecture Diagram')
+
+  // Also verify KaTeX-style <span class="katex"><math>...</math></span> headings are preserved
+  const mathTree = {
+    type: 'root',
+    children: [
+      {
+        type: 'element',
+        tagName: 'h2',
+        properties: {},
+        children: [
+          {
+            type: 'element',
+            tagName: 'span',
+            properties: { className: ['katex'] },
+            children: [
+              {
+                type: 'element',
+                tagName: 'math',
+                properties: {},
+                children: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  rehypeDemoteHeadings()(mathTree, { path: '/repo/content/posts/math.md' })
+  assert.equal(mathTree.children.length, 1)
+  assert.equal(mathTree.children[0].tagName, 'h2')
+})
+
+test('document containing only empty headings emits zero heading elements and empty headings metadata', async () => {
+  const markdown = [
+    '# ',
+    '',
+    '##   ',
+    '',
+    '###\t',
+    '',
+    'Just a paragraph.',
+  ].join('\n')
+
+  const { doc, headings } = await renderMarkdown(markdown, '/repo/content/notes/only-empty.md')
+
+  assert.equal(doc.querySelectorAll('h1, h2, h3, h4, h5, h6').length, 0)
+  assert.deepEqual(headings, [])
+  assert.equal(doc.querySelector('p')?.text, 'Just a paragraph.')
+})
