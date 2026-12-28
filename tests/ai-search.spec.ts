@@ -1061,4 +1061,84 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(page.locator('#ask-ai-root')).toHaveAttribute('data-open', 'false')
     expect(await page.evaluate(() => window.scrollY), 'Shift+Space on close button closes sheet and keeps scrollY === 300').toBe(300)
   })
+
+  test('(i) Codex PR review regressions: input edits invalidate stale search requests, and closing an unfinished Ask AI request resets loading state', async ({ page }) => {
+    let searchCalls = 0
+    activeApiHandler = async (req, res, body) => {
+      if (req.url === '/search') {
+        searchCalls++
+        const parsed = JSON.parse(body) as { messages?: Array<{ content?: string }> }
+        const query = parsed.messages?.[0]?.content ?? ''
+        if (query === 'About') {
+          // Hang first request until client aborts on subsequent input edit
+          return
+        }
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify({
+          success: true,
+          result: {
+            chunks: [
+              {
+                score: 0.99,
+                text: 'Fresh result for updated query.',
+                item: {
+                  key: 'https://example.com/posts/updated-query/',
+                  metadata: { title: 'Updated Query Hit' },
+                },
+              },
+            ],
+          },
+        }))
+        return
+      }
+      if (req.url === '/chat/completions') {
+        // Leave response pending so closing mid-flight aborts before any answer arrives
+        return
+      }
+      res.statusCode = 404
+      res.end()
+    }
+
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`${baseUrl}/en/`, { waitUntil: 'networkidle' })
+
+    // 1. SearchModal: start slow AI query "About" (which exists in Pagefind!), then edit input while pending
+    await page.locator('#search-button').click()
+    const modal = page.locator('#search-modal')
+    const searchInput = modal.locator('.ai-search-input')
+    const resultsArea = modal.locator('.ai-search-results-area')
+    await expect(modal).toHaveAttribute('open', '')
+    await expect(searchInput).toBeVisible()
+    await searchInput.fill('About')
+    await searchInput.press('Enter')
+    await expect.poll(() => searchCalls).toBe(1)
+
+    // Edit input to a new non-empty query before first request resolves -> must NOT render stale Pagefind "About" fallback
+    await searchInput.fill('updated')
+    await page.waitForTimeout(250)
+    await expect(resultsArea).not.toContainText('About')
+
+    // After debounce completes for "updated", fresh AI result renders cleanly
+    await expect(resultsArea).toContainText('Updated Query Hit', { timeout: 3000 })
+    await page.locator('#close-search-modal').click()
+    await expect(modal).not.toHaveAttribute('open', '')
+
+    // 2. Ask AI: submit pending question, close before answer arrives, reopen -> must not stay stuck loading
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+    await page.locator('#ask-ai-input').fill('Pending question before close')
+    await page.locator('#ask-ai-send').click()
+    await expect(page.locator('#ask-ai-loading')).toBeVisible()
+
+    // Close mid-flight and reopen
+    await page.locator('#ask-ai-close').click()
+    await expect(page.locator('#ask-ai-panel')).toBeHidden()
+    await page.locator('#ask-ai-fab').click()
+    await expect(page.locator('#ask-ai-panel')).toBeVisible()
+
+    await expect(page.locator('#ask-ai-loading')).toBeHidden()
+    await expect(page.locator('#ask-ai-view-empty')).toBeVisible()
+    await expect(page.locator('#ask-ai-view-answer')).toBeHidden()
+    await expect(page.locator('#ask-ai-input')).toBeEnabled()
+  })
 })

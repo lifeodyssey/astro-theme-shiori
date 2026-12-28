@@ -459,10 +459,10 @@ export function mountAiSearchUI(
   }
 
   input.addEventListener('input', () => {
+    requestSeq++
     clearPendingWork()
     const value = input.value.trim()
     if (!value) {
-      requestSeq++
       clearResults()
       return
     }

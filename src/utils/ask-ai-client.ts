@@ -376,9 +376,21 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     fab.setAttribute('aria-expanded', String(nextOpen))
 
     if (!nextOpen) {
+      const hadActiveRequest = cancelActiveRequest !== null
       detachScrollGuard()
       requestSeq++
       abortActiveRequest()
+      if (hadActiveRequest || !loadingEl.hidden) {
+        loadingEl.hidden = true
+        if (currentView === 'answer' && !answerEl.textContent?.trim()) {
+          questionEl.textContent = ''
+          answerEl.replaceChildren()
+          sourcesEl.replaceChildren()
+          sourcesEl.hidden = true
+          provEl.hidden = true
+          showView('empty')
+        }
+      }
       syncComposerDisabled(false)
       if (restoreFocus && fab.isConnected) {
         fab.focus()
