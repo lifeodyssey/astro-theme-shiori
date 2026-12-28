@@ -43,6 +43,8 @@ export interface Translation extends AriaLabels {
   searchNoResults: string
   searchResultsFound: string
   toc: string
+  notFoundTitle: string
+  notFoundDescription: string
   tech?: string
   life?: string
   science?: string
@@ -83,6 +85,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: 'Keine Ergebnisse gefunden',
     searchResultsFound: 'Ergebnisse gefunden',
     toc: 'Inhaltsverzeichnis',
+    notFoundTitle: 'Seite nicht gefunden',
+    notFoundDescription: 'Die gesuchte Seite existiert nicht oder wurde verschoben.',
   },
   'en': {
     ...ariaLabels.en,
@@ -105,6 +109,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: 'No results found',
     searchResultsFound: 'results found',
     toc: 'Table of Contents',
+    notFoundTitle: 'Page Not Found',
+    notFoundDescription: 'It looks like the page you\'re looking for does not exist or has been moved.',
     tech: 'Tech',
     life: 'Life',
     science: 'Science',
@@ -143,6 +149,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: 'No se encontraron resultados',
     searchResultsFound: 'resultados encontrados',
     toc: 'Índice',
+    notFoundTitle: 'Página no encontrada',
+    notFoundDescription: 'La página que buscas no existe o ha sido movida.',
   },
   'fr': {
     ...ariaLabels.en,
@@ -160,6 +168,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: 'Aucun résultat trouvé',
     searchResultsFound: 'résultats trouvés',
     toc: 'Table des matières',
+    notFoundTitle: 'Page introuvable',
+    notFoundDescription: 'La page que vous recherchez n\'existe pas ou a été déplacée.',
   },
   'ja': {
     ...ariaLabels.ja,
@@ -182,6 +192,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: '結果が見つかりません',
     searchResultsFound: '件の結果',
     toc: '目次',
+    notFoundTitle: 'ページが見つかりません',
+    notFoundDescription: 'お探しのページは存在しないか、移動された可能性があります。',
     tech: '技術',
     life: '生活',
     science: '科学',
@@ -220,6 +232,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: '결과를 찾을 수 없습니다',
     searchResultsFound: '개의 결과',
     toc: '목차',
+    notFoundTitle: '페이지를 찾을 수 없습니다',
+    notFoundDescription: '찾으시는 페이지가 존재하지 않거나 이동되었습니다.',
   },
   'pl': {
     ...ariaLabels.en,
@@ -237,6 +251,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: 'Nie znaleziono wyników',
     searchResultsFound: 'wyników',
     toc: 'Spis treści',
+    notFoundTitle: 'Strona nie znaleziona',
+    notFoundDescription: 'Strona, której szukasz, nie istnieje lub została przeniesiona.',
   },
   'pt': {
     ...ariaLabels.en,
@@ -254,6 +270,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: 'Nenhum resultado encontrado',
     searchResultsFound: 'resultados encontrados',
     toc: 'Sumário',
+    notFoundTitle: 'Página não encontrada',
+    notFoundDescription: 'A página que você procura não existe ou foi movida.',
   },
   'ru': {
     ...ariaLabels.en,
@@ -271,6 +289,8 @@ export const ui: Record<Language, Translation> = {
     searchResultsFound: 'результатов',
     searchNoResults: 'Результаты не найдены',
     toc: 'Оглавление',
+    notFoundTitle: 'Страница не найдена',
+    notFoundDescription: 'Запрашиваемая страница не существует или была перемещена.',
   },
   'zh': {
     ...ariaLabels.zh,
@@ -293,6 +313,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: '没有找到结果',
     searchResultsFound: '个结果',
     toc: '目录',
+    notFoundTitle: '页面未找到',
+    notFoundDescription: '您访问的页面不存在或已被移动。',
     tech: '技术',
     life: '生活',
     science: '科研',
@@ -330,6 +352,8 @@ export const ui: Record<Language, Translation> = {
     searchNoResults: '沒有找到結果',
     searchResultsFound: '個結果',
     toc: '目錄',
+    notFoundTitle: '頁面未找到',
+    notFoundDescription: '您訪問的頁面不存在或已被移動。',
     tech: '技術',
     life: '生活',
     science: '科研',
