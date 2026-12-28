@@ -106,7 +106,7 @@ export function isFilteredGaCrawlerUserAgent(userAgent: string | undefined | nul
 
 export function normalizeAiSearchEndpoint(raw: string | undefined | null): string {
   const trimmed = typeof raw === 'string' ? raw.trim() : ''
-  if (!trimmed) {
+  if (!trimmed || /[?#]/.test(trimmed)) {
     return ''
   }
   try {

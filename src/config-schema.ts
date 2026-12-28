@@ -51,6 +51,9 @@ const OptionalHttpUrl = z
       if (!value) {
         return true
       }
+      if (/[?#]/.test(value)) {
+        return false
+      }
       try {
         const parsed = new URL(value)
         if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {

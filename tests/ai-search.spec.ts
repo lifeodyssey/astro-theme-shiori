@@ -439,6 +439,18 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/coding-agent-cost')
     await expect(panel.locator('.ask-ai-source-row[data-cite-row="2"]')).toHaveAttribute('href', 'https://zhenjia.dev/posts/deepseek-harness')
 
+    // V1: verify open answer popover right edge matches pill right edge pixel-for-pixel on 1440x900 & 1024x768
+    for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
+      await page.setViewportSize(vp)
+      const rightEdgeDelta = await page.evaluate(() => {
+        const panelRect = document.getElementById('ask-ai-panel')!.getBoundingClientRect()
+        const fabRect = document.getElementById('ask-ai-fab')!.getBoundingClientRect()
+        return Math.abs(panelRect.right - fabRect.right)
+      })
+      expect(rightEdgeDelta, `V1 answer popover right-edge delta at ${vp.width}x${vp.height}`).toBeLessThanOrEqual(1)
+    }
+    await page.setViewportSize({ width: 1440, height: 900 })
+
     // 3. F3 regression: hung SSE stream after 200 headers times out, unlocks input, and shows error card
     await page.locator('#ask-ai-reset').click()
     chatMode = 'sse-hung'

@@ -327,6 +327,8 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       }
     }
 
+    let streamReachedEof = false
+
     try {
       while (true) {
         const { value, done } = await raceWithAbort(reader.read(), requestSignal)
@@ -335,6 +337,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
           return
         }
         if (done) {
+          streamReachedEof = true
           lineBuffer += decoder.decode()
           if (lineBuffer.length > 0) {
             processLine(lineBuffer.replace(/\r$/, ''))
@@ -354,6 +357,9 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
           }
         }
         if (finished) {
+          // Cancel the reader when terminating early on `[DONE]` so open
+          // HTTP/SSE transports drain cleanly before releasing the lock.
+          await reader.cancel().catch(() => undefined)
           break
         }
       }
@@ -368,7 +374,9 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       renderFinalAnswer(sanitizeAskAnswerText(rawAnswer), finalSources, citationIndexMap)
     }
     catch (error) {
-      await reader.cancel().catch(() => undefined)
+      if (!streamReachedEof) {
+        await reader.cancel().catch(() => undefined)
+      }
       throw error
     }
     finally {

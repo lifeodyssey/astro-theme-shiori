@@ -115,12 +115,14 @@ test('config schema defaults and normalizes search.aiSearch, askAi, and seo.filt
   assert.equal(custom.askAi.endpoint, 'https://ask.zhenjia.dev')
   assert.equal(custom.seo.filterGaCrawler, true)
 
-  // Rejects non-http(s) protocols, query/hash in base endpoint URLs, and invalid providers
+  // Rejects non-http(s) protocols, query/hash (including bare `?` / `#`), and invalid providers
   for (const badEndpoint of [
     'javascript:alert(1)',
     'ftp://example.com',
     'https://search.zhenjia.dev?foo=bar',
     'https://search.zhenjia.dev/#section',
+    'https://search.example.com?',
+    'https://search.example.com#',
   ]) {
     assert.equal(
       ThemeConfigSchema.safeParse({
@@ -152,6 +154,8 @@ test('URL safety validation and noise URL filtering block feeds, indexes, and un
   assert.equal(normalizeAiSearchEndpoint('https://search.zhenjia.dev/'), 'https://search.zhenjia.dev')
   assert.equal(normalizeAiSearchEndpoint('https://search.zhenjia.dev?a=1'), '')
   assert.equal(normalizeAiSearchEndpoint('https://search.zhenjia.dev#hash'), '')
+  assert.equal(normalizeAiSearchEndpoint('https://search.example.com?'), '')
+  assert.equal(normalizeAiSearchEndpoint('https://search.example.com#'), '')
   assert.equal(normalizeAiSearchEndpoint('javascript:alert(1)'), '')
   assert.equal(normalizeAiSearchEndpoint('not-a-url'), '')
 
@@ -457,6 +461,8 @@ test('helpers handle URL deduplication, locale detection, markdown stripping, SS
   // MCP line formatter
   assert.equal(formatLlmsMcpResourceLine('https://search.zhenjia.dev/', false), null)
   assert.equal(formatLlmsMcpResourceLine('', true), null)
+  assert.equal(formatLlmsMcpResourceLine('https://search.example.com?', true), null)
+  assert.equal(formatLlmsMcpResourceLine('https://search.example.com#', true), null)
   assert.equal(
     formatLlmsMcpResourceLine('https://search.zhenjia.dev/', true),
     '- [MCP Server](https://search.zhenjia.dev/mcp): Model Context Protocol endpoint for AI search across this site',
