@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
+const execFileAsync = promisify(execFile)
 const REPO_ROOT = new URL('..', import.meta.url)
+const REPO_ROOT_PATH = path.resolve(fileURLToPath(REPO_ROOT))
 
 test('MediaEmbed.astro scopes non-passive wheel listeners to .gallery-container with AbortController lifecycle cleanup', async () => {
   const source = await readFile(new URL('src/components/Widgets/MediaEmbed.astro', REPO_ROOT), 'utf8')
@@ -51,15 +56,50 @@ test('MediaEmbed.astro scopes non-passive wheel listeners to .gallery-container 
   )
 })
 
-test('built MediaEmbed script bundle does not attach a document-level wheel listener', async () => {
-  const astroAssetsDir = path.resolve(new URL('../dist/_astro', import.meta.url).pathname)
-  if (!existsSync(astroAssetsDir)) {
-    return
+test('built MediaEmbed script bundle does not attach a document-level wheel listener', async (t) => {
+  let astroAssetsDir = path.resolve(REPO_ROOT_PATH, 'dist/_astro')
+  let mediaEmbedBundles: string[] = []
+
+  if (existsSync(astroAssetsDir)) {
+    const entries = await readdir(astroAssetsDir)
+    mediaEmbedBundles = entries.filter(name => /^MediaEmbed.*\.js$/.test(name))
   }
 
-  const entries = await readdir(astroAssetsDir)
-  const mediaEmbedBundles = entries.filter(name => /^MediaEmbed.*\.js$/.test(name))
-  assert.ok(mediaEmbedBundles.length > 0, 'Expected a built MediaEmbed*.js bundle in dist/_astro')
+  // When the standalone repo build omits MediaEmbed (because no page has media embeds),
+  // build a minimal fixture with a gallery post so we always inspect a real emitted bundle.
+  if (mediaEmbedBundles.length === 0) {
+    const fixtureRoot = await mkdtemp(path.join(REPO_ROOT_PATH, '.tmp-gallery-wheel-test-'))
+    t.after(() => rm(fixtureRoot, { recursive: true, force: true }))
+
+    await mkdir(path.join(fixtureRoot, 'content/posts'), { recursive: true })
+    await mkdir(path.join(fixtureRoot, 'src'), { recursive: true })
+    await symlink(path.join(REPO_ROOT_PATH, 'public'), path.join(fixtureRoot, 'public'))
+    await writeFile(
+      path.join(fixtureRoot, 'package.json'),
+      JSON.stringify({ name: 'gallery-wheel-fixture', type: 'module', private: true }),
+    )
+    await writeFile(
+      path.join(fixtureRoot, 'astro.config.mjs'),
+      `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset()] })\n`,
+    )
+    await writeFile(
+      path.join(fixtureRoot, 'src/content.config.ts'),
+      `export { collections } from '../../src/content.config.ts'\n`,
+    )
+    await writeFile(
+      path.join(fixtureRoot, 'content/posts/gallery-post.md'),
+      `---\ntitle: Gallery Post\npublished: 2026-01-01\nlang: en\n---\n\n:::gallery\n![One](https://example.com/1.png)\n![Two](https://example.com/2.png)\n:::\n`,
+    )
+
+    const astroBin = path.join(REPO_ROOT_PATH, 'node_modules/.bin/astro')
+    await execFileAsync(astroBin, ['build'], { cwd: fixtureRoot })
+
+    astroAssetsDir = path.join(fixtureRoot, 'dist/_astro')
+    const entries = await readdir(astroAssetsDir)
+    mediaEmbedBundles = entries.filter(name => /^MediaEmbed.*\.js$/.test(name))
+  }
+
+  assert.ok(mediaEmbedBundles.length > 0, 'Expected a built MediaEmbed*.js bundle to inspect')
 
   for (const bundleName of mediaEmbedBundles) {
     const code = await readFile(path.join(astroAssetsDir, bundleName), 'utf8')
