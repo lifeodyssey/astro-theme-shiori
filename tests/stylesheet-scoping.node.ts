@@ -35,6 +35,17 @@ const OPTIONAL_STYLESHEET_PATTERNS = {
   liteYoutube: /lite-yt-embed\.[^/]+\.css/,
 } as const
 
+const REQUIRED_UNOCSS_RULES: ReadonlyArray<readonly [label: string, pattern: RegExp]> = [
+  ['--un-preset-theme-colors-background', /--un-preset-theme-colors-background\s*:/],
+  ['--un-preset-theme-colors-primary', /--un-preset-theme-colors-primary\s*:/],
+  ['.hidden utility', /\.hidden(?:[,[\s][^{]*)?\{[^}]*display\s*:\s*none/],
+  ['.h-10 utility', /\.h-10(?:[,[\s][^{]*)?\{[^}]*height\s*:\s*2\.5rem/],
+]
+
+function isRedirectStub(doc: ReturnType<typeof parse>): boolean {
+  return doc.querySelector('meta[http-equiv="refresh"]') !== null
+}
+
 async function findAssetFiles(astroDir: string, pattern: RegExp): Promise<string[]> {
   const entries = await readdir(astroDir)
   return entries.filter(name => pattern.test(name)).map(name => join(astroDir, name))
@@ -353,6 +364,66 @@ test('consumer build with Twikoo comments emits compiled comment CSS in <head> o
     homeHtml.querySelectorAll('head link[rel="stylesheet"]').length,
     'non-article pages must not link stylesheets inside <body>',
   )
+})
+
+test('consumer build links compiled UnoCSS tokens and utilities on every theme HTML page even alongside standalone src/pages HTML', async (t) => {
+  const root = await mkdtemp(join(REPO_ROOT, '.tmp-stylesheet-unocss-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  await createConsumerFixture(root)
+  // Mirror consumers like Blog-src that have a standalone plain HTML file under
+  // src/pages/ while all theme routes are registered via injectRoute().
+  await mkdir(join(root, 'src/pages/experiments'), { recursive: true })
+  await writeFile(
+    join(root, 'src/pages/experiments/html-demo.html'),
+    '<!doctype html><html lang="en"><head><title>Standalone Demo</title></head><body><main>Demo</main></body></html>\n',
+  )
+
+  await buildConsumerFixture(root)
+
+  const distDir = join(root, 'dist')
+  const astroDir = join(distDir, '_astro')
+
+  const orphanedHtmlDemoCss = await findAssetFiles(astroDir, /^html-demo\.[^/]+\.css$/)
+  assert.deepEqual(
+    orphanedHtmlDemoCss,
+    [],
+    `dist/_astro must not emit an orphaned html-demo UnoCSS chunk: ${orphanedHtmlDemoCss.join(', ')}`,
+  )
+
+  const layoutFiles = await findAssetFiles(astroDir, /^Layout\.[^/]+\.css$/)
+  assert.ok(layoutFiles.length > 0, 'consumer dist/_astro must contain Layout.*.css')
+  const layoutCss = await readFile(layoutFiles[0], 'utf8')
+  const resetIdx = layoutCss.indexOf('box-sizing:border-box')
+  const unoTokenIdx = layoutCss.indexOf('--un-preset-theme-colors-primary')
+  const focusVisibleIdx = layoutCss.indexOf(':focus-visible')
+  assert.ok(resetIdx !== -1, 'Layout CSS must include @unocss/reset/tailwind.css')
+  assert.ok(unoTokenIdx !== -1, 'Layout CSS must include compiled uno.css theme tokens')
+  assert.ok(focusVisibleIdx !== -1, 'Layout CSS must include global.css :focus-visible rules')
+  assert.ok(
+    resetIdx < unoTokenIdx && unoTokenIdx < focusVisibleIdx,
+    `Layout CSS must preserve cascade order: reset (${resetIdx}) < uno.css (${unoTokenIdx}) < global.css (${focusVisibleIdx})`,
+  )
+
+  const allHtmlFiles = await discoverHtmlFiles(distDir)
+  const themeHtmlFiles: string[] = []
+  for (const file of allHtmlFiles) {
+    if (file.endsWith(join('experiments', 'html-demo.html'))) {
+      continue
+    }
+    const doc = parse(await readFile(file, 'utf8'))
+    if (isRedirectStub(doc)) {
+      continue
+    }
+    themeHtmlFiles.push(file)
+    const { hrefs, css } = await readLoadedCss(doc, distDir)
+    assert.ok(hrefs.length > 0, `${file} must link at least one stylesheet`)
+    for (const [label, pattern] of REQUIRED_UNOCSS_RULES) {
+      assert.match(css, pattern, `${file} must load compiled UnoCSS rule for ${label}`)
+    }
+  }
+
+  assert.ok(themeHtmlFiles.length >= 10, `expected at least 10 built theme HTML pages, got ${themeHtmlFiles.length}`)
 })
 
 async function findHeadStylesheetContaining(

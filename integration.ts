@@ -547,7 +547,8 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
           integrations: [
             UnoCSS({
               configFile: themePath('./uno.config.ts'),
-              injectReset: true,
+              injectReset: false,
+              injectEntry: false,
             }),
             mdx(),
             ...(validated.seo?.umamiAnalyticsID ? [partytown()] : []),
