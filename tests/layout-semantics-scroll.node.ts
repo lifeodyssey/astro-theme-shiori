@@ -3,8 +3,12 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
+import { createMarkdownProcessor } from '@astrojs/markdown-remark'
 import { parse } from 'node-html-parser'
+import remarkDirective from 'remark-directive'
+import { ariaLabels } from '../src/i18n/aria.mjs'
 import { rehypeScrollableRegions } from '../src/plugins/rehype-scrollable-regions.mjs'
+import { remarkContainerDirectives } from '../src/plugins/remark-container-directives.mjs'
 
 test('rehypeScrollableRegions wraps tables in focusable region div and avoids double-wrapping', () => {
   const tableNode = {
@@ -69,6 +73,126 @@ test('rehypeScrollableRegions annotates .katex-display blocks with tabindex and 
   assert.equal(katexDisplay.properties.tabIndex, 0)
   assert.equal(katexDisplay.properties.role, 'region')
   assert.equal(katexDisplay.properties['aria-label'], 'Scrollable equation')
+})
+
+test('rehypeScrollableRegions annotates .gallery-container with tabindex, role="region", and localized aria-label idempotently', () => {
+  const tree = {
+    type: 'root',
+    children: [
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: { className: ['gallery-container'] },
+        children: [],
+      },
+    ],
+  }
+
+  const transform = rehypeScrollableRegions()
+  transform(tree)
+  // Running a second time must be idempotent
+  transform(tree)
+
+  const gallery = tree.children[0] as any
+  assert.equal(gallery.properties.tabIndex, 0)
+  assert.equal(gallery.properties.role, 'region')
+  assert.equal(gallery.properties['aria-label'], ariaLabels.en.ariaScrollableGallery)
+})
+
+test('rehypeScrollableRegions preserves custom author attributes on .gallery-container', () => {
+  const tree = {
+    type: 'root',
+    children: [
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: {
+          'className': ['gallery-container'],
+          'tabIndex': -1,
+          'role': 'group',
+          'aria-label': 'Custom trip photos',
+        },
+        children: [],
+      },
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: {
+          className: 'gallery-container extra-class',
+          tabindex: '0',
+          ariaLabel: 'CamelCase gallery label',
+        },
+        children: [],
+      },
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: {
+          'className': ['gallery-container'],
+          'aria-labelledby': 'gallery-heading',
+        },
+        children: [],
+      },
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: {
+          className: ['gallery-container'],
+          ariaLabelledBy: 'gallery-heading-camel',
+        },
+        children: [],
+      },
+    ],
+  }
+
+  rehypeScrollableRegions()(tree)
+
+  const [first, second, third, fourth] = tree.children as any[]
+  assert.equal(first.properties.tabIndex, -1)
+  assert.equal(first.properties.role, 'group')
+  assert.equal(first.properties['aria-label'], 'Custom trip photos')
+
+  assert.equal(second.properties.tabindex, '0')
+  assert.equal(second.properties.tabIndex, undefined)
+  assert.equal(second.properties.role, 'region')
+  assert.equal(second.properties.ariaLabel, 'CamelCase gallery label')
+  assert.equal(second.properties['aria-label'], undefined)
+
+  assert.equal(third.properties.tabIndex, 0)
+  assert.equal(third.properties.role, 'region')
+  assert.equal(third.properties['aria-labelledby'], 'gallery-heading')
+  assert.equal(third.properties['aria-label'], undefined)
+
+  assert.equal(fourth.properties.tabIndex, 0)
+  assert.equal(fourth.properties.role, 'region')
+  assert.equal(fourth.properties.ariaLabelledBy, 'gallery-heading-camel')
+  assert.equal(fourth.properties['aria-label'], undefined)
+})
+
+test(':::gallery markdown renders a focusable region with localized aria-label across locales and fallback', async () => {
+  const processor = await createMarkdownProcessor({
+    remarkPlugins: [remarkDirective, remarkContainerDirectives],
+    rehypePlugins: [[rehypeScrollableRegions, { defaultLocale: 'en' }]],
+  })
+
+  const markdown = ':::gallery\n![First](https://example.com/1.png)\n![Second](https://example.com/2.png)\n:::\n'
+
+  for (const [locale, expectedLabel] of [
+    ['en', ariaLabels.en.ariaScrollableGallery],
+    ['zh', ariaLabels.zh.ariaScrollableGallery],
+    ['ja', ariaLabels.ja.ariaScrollableGallery],
+    ['fr', ariaLabels.en.ariaScrollableGallery],
+  ] as const) {
+    const rendered = await processor.render(markdown, {
+      frontmatter: { lang: locale },
+    })
+    const doc = parse(rendered.code)
+    const gallery = doc.querySelector('.gallery-container')
+    assert.ok(gallery, `expected .gallery-container for locale "${locale}"`)
+    assert.equal(gallery.getAttribute('tabindex'), '0')
+    assert.equal(gallery.getAttribute('role'), 'region')
+    assert.equal(gallery.getAttribute('aria-label'), expectedLabel)
+  }
 })
 
 test('built pages expose top-level landmarks without enclosing aside and maintain valid heading outlines', async () => {

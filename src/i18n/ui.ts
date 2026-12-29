@@ -23,6 +23,7 @@ export interface AriaLabels {
   ariaLinkToHeading: string
   ariaScrollableTable: string
   ariaScrollableEquation: string
+  ariaScrollableGallery: string
   ariaFootnotesHeading: string
   ariaFootnoteBackref: string
 }

@@ -50,6 +50,7 @@ test('ui.ts provides localized ARIA labels for zh, en, and ja with safe fallback
   // Unknown locales fall back to en via getUI and getAriaLabels
   assert.equal(getUI('unknown-locale').ariaSiteChrome, ariaLabels.en.ariaSiteChrome)
   assert.equal(getAriaLabels('unknown-locale').ariaCopyCode, ariaLabels.en.ariaCopyCode)
+  assert.equal(getAriaLabels('unknown-locale').ariaScrollableGallery, ariaLabels.en.ariaScrollableGallery)
   assert.equal(getAriaLabels('zh-CN').ariaCopyCode, ariaLabels.zh.ariaCopyCode)
   assert.equal(getAriaLabels('ja-JP').ariaCopyCode, ariaLabels.ja.ariaCopyCode)
 })
@@ -263,6 +264,12 @@ test('rehypeScrollableRegions emits localized aria-label from VFile metadata and
         properties: { className: ['katex-display'] },
         children: [{ type: 'element', tagName: 'span', properties: { className: ['katex'] }, children: [] }],
       },
+      {
+        type: 'element',
+        tagName: 'div',
+        properties: { className: ['gallery-container'] },
+        children: [],
+      },
     ],
   })
 
@@ -271,8 +278,12 @@ test('rehypeScrollableRegions emits localized aria-label from VFile metadata and
     rehypeScrollableRegions({ defaultLocale: 'zh' })(tree, { data: { astro: { frontmatter: { lang: locale } } } })
     const tableWrapper = tree.children[0] as any
     const equationNode = tree.children[1] as any
+    const galleryNode = tree.children[2] as any
     assert.equal(tableWrapper.properties['aria-label'], ariaLabels[locale].ariaScrollableTable)
     assert.equal(equationNode.properties['aria-label'], ariaLabels[locale].ariaScrollableEquation)
+    assert.equal(galleryNode.properties['aria-label'], ariaLabels[locale].ariaScrollableGallery)
+    assert.equal(galleryNode.properties.tabIndex, 0)
+    assert.equal(galleryNode.properties.role, 'region')
   }
 
   // Fallback to defaultLocale when VFile has no locale metadata
@@ -280,6 +291,12 @@ test('rehypeScrollableRegions emits localized aria-label from VFile metadata and
   rehypeScrollableRegions({ defaultLocale: 'zh' })(fallbackTree, {})
   assert.equal((fallbackTree.children[0] as any).properties['aria-label'], ariaLabels.zh.ariaScrollableTable)
   assert.equal((fallbackTree.children[1] as any).properties['aria-label'], ariaLabels.zh.ariaScrollableEquation)
+  assert.equal((fallbackTree.children[2] as any).properties['aria-label'], ariaLabels.zh.ariaScrollableGallery)
+
+  // Unknown locale falls back safely to English
+  const unknownLocaleTree = makeScrollableTree()
+  rehypeScrollableRegions({ defaultLocale: 'zh' })(unknownLocaleTree, { data: { astro: { frontmatter: { lang: 'unknown-locale' } } } })
+  assert.equal((unknownLocaleTree.children[2] as any).properties['aria-label'], ariaLabels.en.ariaScrollableGallery)
 })
 
 test('rehypeLocalizeFootnotes localizes footnote headings, backrefs, heading anchors, and TOC metadata per locale', async () => {
