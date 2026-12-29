@@ -523,12 +523,9 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
           redirects: {
             '/sitemap.xml': '/sitemap-index.xml',
           },
-          // Keep the theme default only when the consumer has not configured
-          // prefetch. In particular, false must survive this integration.
-          prefetch: config.prefetch ?? {
-            prefetchAll: true,
-            defaultStrategy: 'viewport',
-          },
+          // Disable prefetching by default to avoid speculative HTML request
+          // storms and edge 503s; preserve any explicit consumer prefetch config.
+          prefetch: config.prefetch ?? false,
           ...imageConfig,
           i18n: {
             locales: allLocales.map(lang => ({
