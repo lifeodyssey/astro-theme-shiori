@@ -1,5 +1,4 @@
 import type { AiSearchResult } from '@/utils/ai-search'
-import aiSearchModalCSS from '@/styles/ai-search-modal.css?url'
 import {
   AI_SEARCH_DEBOUNCE_MS,
   createSearchResultCache,
@@ -14,7 +13,6 @@ import {
   validateSafeHttpUrl,
 } from '@/utils/ai-search'
 import { collapseAndRankSearchResults, formatLanguageBadge } from '@/utils/multilingual-search'
-import { ensureStylesheet } from '@/utils/stylesheet'
 
 export interface MountAiSearchOptions {
   endpoint: string
@@ -60,19 +58,22 @@ interface AiSearchController {
   cleanup: () => void
 }
 
+type SearchSource = 'ai-search' | 'pagefind'
+
+interface CachedSearchEntry {
+  items: AiSearchResult[]
+  source: SearchSource
+}
+
 const MIN_PAGEFIND_FALLBACK_CANDIDATES = 24
 
-const searchCache = createSearchResultCache<AiSearchResult[]>()
+const searchCache = createSearchResultCache<CachedSearchEntry>()
 const mountedControllers = new WeakMap<HTMLElement, AiSearchController>()
 const activeCleanups = new Set<() => void>()
 
 let pagefindCorePromise: Promise<PagefindCoreApi> | null = null
 let pagefindCoreKey = ''
 let beforeSwapListenerBound = false
-
-export function ensureAiSearchStylesheet(): Promise<boolean> {
-  return ensureStylesheet(aiSearchModalCSS, 'ai-search-modal-css')
-}
 
 function cleanupAllAiSearchControllers() {
   for (const cleanup of Array.from(activeCleanups)) {
@@ -135,6 +136,17 @@ function loadPagefindCore(basePath: string): Promise<PagefindCoreApi> {
     }
   })
   return promise
+}
+
+function warmPagefindCore(
+  options: Pick<MountAiSearchOptions, 'basePath' | 'fallbackToPagefind' | 'fallbackOnEmpty'>,
+): void {
+  if (!options.fallbackToPagefind && !options.fallbackOnEmpty) {
+    return
+  }
+  void loadPagefindCore(options.basePath).catch(() => {
+    // Swallow background warm-up errors until a fallback actually executes.
+  })
 }
 
 function resolveClientSiteOrigins(configured?: readonly string[]): string[] {
@@ -203,6 +215,7 @@ export function mountAiSearchUI(
 ): AiSearchController {
   const existing = mountedControllers.get(container)
   if (existing) {
+    warmPagefindCore(options)
     return existing
   }
 
@@ -312,7 +325,7 @@ export function mountAiSearchUI(
     }
   }
 
-  const renderResults = (items: AiSearchResult[], source: 'ai-search' | 'pagefind') => {
+  const renderResults = (items: AiSearchResult[], source: SearchSource) => {
     isSearching = false
     resultsArea.hidden = false
     resultsArea.dataset.searchSource = source
@@ -359,7 +372,7 @@ export function mountAiSearchUI(
     }
   }
 
-  const runPagefindFallback = async (query: string, seq: number) => {
+  const runPagefindFallback = async (query: string, seq: number, cacheKey: string | null) => {
     try {
       const pagefind = await loadPagefindCore(options.basePath)
       if (disposed || seq !== requestSeq) {
@@ -421,6 +434,9 @@ export function mountAiSearchUI(
         langBadge: entry.langBadge,
       }))
 
+      if (cacheKey) {
+        searchCache.set(cacheKey, { items, source: 'pagefind' })
+      }
       renderResults(items, 'pagefind')
     }
     catch (error) {
@@ -446,7 +462,7 @@ export function mountAiSearchUI(
     const normalizedKey = `${options.currentLang}::${normalizeSearchQuery(trimmed)}`
     const cached = searchCache.get(normalizedKey)
     if (cached) {
-      renderResults(cached, 'ai-search')
+      renderResults(cached.items, cached.source)
       return
     }
 
@@ -509,7 +525,7 @@ export function mountAiSearchUI(
 
     if (!ok) {
       if (options.fallbackToPagefind) {
-        await runPagefindFallback(trimmed, seq)
+        await runPagefindFallback(trimmed, seq, null)
       }
       else {
         isSearching = false
@@ -529,13 +545,13 @@ export function mountAiSearchUI(
     })
 
     if (results.length > 0) {
-      searchCache.set(normalizedKey, results)
+      searchCache.set(normalizedKey, { items: results, source: 'ai-search' })
       renderResults(results, 'ai-search')
       return
     }
 
     if (options.fallbackOnEmpty) {
-      await runPagefindFallback(trimmed, seq)
+      await runPagefindFallback(trimmed, seq, normalizedKey)
     }
     else {
       renderResults([], 'ai-search')
@@ -629,5 +645,6 @@ export function mountAiSearchUI(
 
   mountedControllers.set(container, controller)
   activeCleanups.add(cleanup)
+  warmPagefindCore(options)
   return controller
 }
