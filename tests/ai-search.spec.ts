@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
 import sirv from 'sirv'
 
@@ -1331,5 +1332,246 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(rows).toHaveCount(1, { timeout: 3000 })
     await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('提示词缓存详解')
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('中')
+  })
+
+  test('(k) AskAi dialog accessibility: aria-modal, Tab/Shift+Tab focus trap, mobile inert sync/restore, submission & fallback focus preservation, and keyboard-scrollable answer body', async ({ page }) => {
+    let responseMode: 'hold' | 'long-answer' | 'rate-limit' = 'long-answer'
+    const heldResolvers: Array<() => void> = []
+    const releaseHeldResponse = () => {
+      for (const resolve of heldResolvers.splice(0)) {
+        resolve()
+      }
+    }
+
+    const longAnswer = Array.from(
+      { length: 18 },
+      (_, idx) => `Paragraph ${idx + 1}: This is a detailed blog answer explaining architecture, focus management, keyboard scrolling, and accessibility behavior [1].`,
+    ).join('\n\n')
+
+    activeApiHandler = async (req, res) => {
+      if (req.url !== '/chat/completions') {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+      if (responseMode === 'hold') {
+        await new Promise<void>((resolve) => {
+          heldResolvers.push(resolve)
+        })
+        if (res.writableEnded || res.destroyed) {
+          return
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          choices: [{ message: { content: 'Held response resolved [1].' } }],
+          chunks: [
+            {
+              score: 0.95,
+              text: 'Held snippet.',
+              item: { key: 'https://zhenjia.dev/en/posts/held', metadata: { title: 'Held Post' } },
+            },
+          ],
+        }))
+        return
+      }
+      if (responseMode === 'rate-limit') {
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end('{"error":"rate limited"}')
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        choices: [{ message: { content: longAnswer } }],
+        chunks: [
+          {
+            score: 0.98,
+            text: 'Long answer source.',
+            item: { key: 'https://zhenjia.dev/en/posts/long-answer', metadata: { title: 'Long Answer Source' } },
+          },
+        ],
+      }))
+    }
+
+    // 1. Mobile 390x844: aria-modal, region semantics, background inert, pre-existing inert preservation, Tab/Shift+Tab trap, resize sync
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(`${baseUrl}/en`, { waitUntil: 'networkidle' })
+
+    const panel = page.locator('#ask-ai-panel')
+    const bodyEl = panel.locator('.ask-ai-body')
+    const fab = page.locator('#ask-ai-fab')
+
+    await expect(panel).toHaveAttribute('role', 'dialog')
+    await expect(panel).toHaveAttribute('aria-modal', 'true')
+    await expect(bodyEl).toHaveAttribute('tabindex', '0')
+    await expect(bodyEl).toHaveAttribute('role', 'region')
+    await expect(bodyEl).toHaveAttribute('aria-label', 'Ask Blog content')
+
+    // Inject an unrelated pre-inert sibling to verify close/resize never un-inerts it
+    await page.evaluate(() => {
+      const sentinel = document.createElement('div')
+      sentinel.id = 'pre-inert-sentinel'
+      sentinel.inert = true
+      document.body.appendChild(sentinel)
+    })
+
+    await fab.click()
+    await expect(panel).toBeVisible()
+    await expect(page.locator('#ask-ai-input')).toBeFocused()
+
+    // Background siblings of #ask-ai-root are inert on mobile; #ask-ai-root itself is not
+    const mobileInertWhileOpen = await page.evaluate(() => {
+      const root = document.getElementById('ask-ai-root')!
+      const mainWrapper = document.getElementById('main-content')!.parentElement!
+      const sentinel = document.getElementById('pre-inert-sentinel')!
+      return {
+        rootInert: root.inert,
+        mainWrapperInert: mainWrapper.inert,
+        sentinelInert: sentinel.inert,
+      }
+    })
+    expect(mobileInertWhileOpen).toEqual({
+      rootInert: false,
+      mainWrapperInert: true,
+      sentinelInert: true,
+    })
+
+    // Shift+Tab from first focusable element (#ask-ai-close) wraps to last (#ask-ai-send) without escaping to background
+    await page.locator('#ask-ai-close').focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.locator('#ask-ai-send')).toBeFocused()
+
+    // Tab from last focusable element (#ask-ai-send) wraps back to first (#ask-ai-close)
+    await page.keyboard.press('Tab')
+    await expect(page.locator('#ask-ai-close')).toBeFocused()
+
+    // Tabbing forward through the entire dialog always stays inside #ask-ai-panel and visits .ask-ai-body
+    let visitedBody = false
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab')
+      const focusState = await page.evaluate(() => {
+        const panelEl = document.getElementById('ask-ai-panel')!
+        const active = document.activeElement
+        return {
+          insidePanel: Boolean(active && panelEl.contains(active)),
+          isBody: Boolean(active?.classList.contains('ask-ai-body')),
+        }
+      })
+      expect(focusState.insidePanel, `mobile Tab step ${i} stays inside #ask-ai-panel`).toBe(true)
+      if (focusState.isBody) {
+        visitedBody = true
+      }
+    }
+    expect(visitedBody, '.ask-ai-body receives Tab focus').toBe(true)
+
+    // Resize across 64em desktop threshold while open -> clears background inert while keeping pre-inert sentinel inert
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect.poll(async () => page.evaluate(() => document.getElementById('main-content')!.parentElement!.inert)).toBe(false)
+    expect(await page.evaluate(() => document.getElementById('pre-inert-sentinel')!.inert)).toBe(true)
+
+    // Desktop 1440x900: Tab and Shift+Tab still wrap inside #ask-ai-panel
+    await page.locator('#ask-ai-close').focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(page.locator('#ask-ai-send')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.locator('#ask-ai-close')).toBeFocused()
+
+    // Resize back to mobile 390x844 -> re-applies background inert, and Escape restores original inert states + returns focus to FAB
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(async () => page.evaluate(() => document.getElementById('main-content')!.parentElement!.inert)).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(fab).toBeFocused()
+    const inertAfterClose = await page.evaluate(() => ({
+      mainWrapperInert: document.getElementById('main-content')!.parentElement!.inert,
+      sentinelInert: document.getElementById('pre-inert-sentinel')!.inert,
+    }))
+    expect(inertAfterClose).toEqual({
+      mainWrapperInert: false,
+      sentinelInert: true,
+    })
+
+    // 2. Focus preservation during submission via #ask-ai-input (Enter), #ask-ai-send, and starter button
+    await fab.click()
+    await expect(panel).toBeVisible()
+
+    // 2a. Submit via #ask-ai-input (Enter) while response is pending (composer disabled)
+    responseMode = 'hold'
+    await page.locator('#ask-ai-input').fill('Question via Enter')
+    await page.locator('#ask-ai-input').press('Enter')
+    await expect(page.locator('#ask-ai-input')).toBeDisabled()
+    await expect(bodyEl).toBeFocused()
+    releaseHeldResponse()
+    await expect(page.locator('#ask-ai-answer')).toContainText('Held response resolved')
+
+    // 2b. Submit via #ask-ai-send click while response is pending
+    await page.locator('#ask-ai-input').fill('Question via Send button')
+    await page.locator('#ask-ai-send').click()
+    await expect(page.locator('#ask-ai-input')).toBeDisabled()
+    await expect(bodyEl).toBeFocused()
+    releaseHeldResponse()
+    await expect(page.locator('#ask-ai-answer')).toContainText('Held response resolved')
+
+    // 2c. Submit via starter button (hides #ask-ai-view-empty and disables composer)
+    await page.locator('#ask-ai-reset').click()
+    await expect(page.locator('#ask-ai-view-empty')).toBeVisible()
+    const firstStarter = page.locator('.ask-ai-starter-btn').first()
+    await firstStarter.focus()
+    await firstStarter.click()
+    await expect(page.locator('#ask-ai-view-empty')).toBeHidden()
+    await expect(page.locator('#ask-ai-input')).toBeDisabled()
+    await expect(bodyEl).toBeFocused()
+    releaseHeldResponse()
+    await expect(page.locator('#ask-ai-answer')).toContainText('Held response resolved')
+
+    // 3. Keyboard-scrollable overflowing answer body + axe-core scrollable-region-focusable
+    responseMode = 'long-answer'
+    await page.locator('#ask-ai-input').fill('Long overflowing answer')
+    await page.locator('#ask-ai-send').click()
+    await expect(page.locator('#ask-ai-answer')).toContainText('Paragraph 18')
+
+    const scrollDims = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>('.ask-ai-body')!
+      el.scrollTop = 0
+      return { scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }
+    })
+    expect(scrollDims.scrollHeight, 'answer body should overflow vertically').toBeGreaterThan(scrollDims.clientHeight)
+
+    await bodyEl.focus()
+    await expect(bodyEl).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(async () => page.evaluate(() => document.querySelector<HTMLElement>('.ask-ai-body')!.scrollTop)).toBeGreaterThan(0)
+    const afterArrowDown = await page.evaluate(() => document.querySelector<HTMLElement>('.ask-ai-body')!.scrollTop)
+    await page.keyboard.press('PageDown')
+    await expect.poll(async () => page.evaluate(() => document.querySelector<HTMLElement>('.ask-ai-body')!.scrollTop)).toBeGreaterThan(afterArrowDown)
+
+    const axeResults = await new AxeBuilder({ page })
+      .include('#ask-ai-panel')
+      .withRules(['scrollable-region-focusable'])
+      .analyze()
+    expect(axeResults.violations).toEqual([])
+
+    // 4. Rate-limit (429) fallback preserves focus inside #ask-ai-panel, reopening while rate-limited focuses enabled control,
+    //    and #ask-ai-open-search synchronously clears inert before opening #search-modal
+    responseMode = 'rate-limit'
+    await page.locator('#ask-ai-input').fill('Trigger 429 rate limit')
+    await page.locator('#ask-ai-send').click()
+    await expect(page.locator('#ask-ai-view-limit')).toBeVisible()
+    await expect(page.locator('#ask-ai-input')).toBeDisabled()
+    await expect(page.locator('#ask-ai-open-search')).toBeFocused()
+
+    // Close and reopen while rate-limited -> focus moves into #ask-ai-panel on an enabled control (not dropped to body)
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await fab.click()
+    await expect(panel).toBeVisible()
+    await expect(page.locator('#ask-ai-open-search')).toBeFocused()
+
+    // Clicking #ask-ai-open-search clears inert synchronously before opening #search-modal
+    await page.locator('#ask-ai-open-search').click()
+    await expect(panel).toBeHidden()
+    await expect(page.locator('#search-modal')).toHaveAttribute('open', '')
+    const searchModalInert = await page.evaluate(() => document.getElementById('search-modal')!.inert)
+    expect(searchModalInert).toBe(false)
+    await page.keyboard.press('Escape')
   })
 })
