@@ -88,6 +88,11 @@ body::selection {
   --at-apply: 'origin-bottom-right scale-x-0 transition-transform ease-out lg:duration-300';
 }
 
+/* Inline Prose Link >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> */
+.inline-link {
+  --at-apply: 'underline underline-0.075em decoration-secondary/80 underline-offset-0.15em hover:decoration-primary/80';
+}
+
 /* Heading Anchor Link >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> */
 .heading-anchor-link {
   --at-apply: 'inline-block translate-y-0.1em';
