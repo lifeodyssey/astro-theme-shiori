@@ -705,3 +705,69 @@ test('input border contrast guard flags sub-3:1 border alpha regressions on form
   assert.equal(violations[2].tokenExpression, 'border-primary/25')
   assert.ok(violations[2].lightRatio < 3 && violations[2].darkRatio < 3)
 })
+
+function extractOpacityFromRule(body: string, label: string): number {
+  const unoMatch = body.match(/\bop-(\d+(?:\.\d+)?)\b/)
+  if (unoMatch) {
+    return Number.parseFloat(unoMatch[1]) / 100
+  }
+  const cssMatch = body.match(/opacity\s*:\s*([\d.]+)/)
+  if (cssMatch) {
+    return Number.parseFloat(cssMatch[1])
+  }
+  assert.fail(`Could not find opacity utility or declaration in ${label}`)
+}
+
+test('heading anchor icon hover and focus-visible states in global.css meet WCAG 2.2 SC 1.4.11 (>= 3:1)', () => {
+  const { palette } = loadDefaultPalette()
+  const globalCss = readFileSync(resolve(ROOT, 'src/styles/global.css'), 'utf8')
+
+  const headingHoverSelector = [
+    'h1:hover .heading-anchor-link svg,',
+    'h2:hover .heading-anchor-link svg,',
+    'h3:hover .heading-anchor-link svg,',
+    'h4:hover .heading-anchor-link svg',
+  ].join('\n')
+
+  const directHoverFocusSelector = [
+    'h1:hover .heading-anchor-link svg:hover,',
+    'h2:hover .heading-anchor-link svg:hover,',
+    'h3:hover .heading-anchor-link svg:hover,',
+    'h4:hover .heading-anchor-link svg:hover,',
+    '.heading-anchor-link:focus-visible svg',
+  ].join('\n')
+
+  const headingHoverBlock = extractCssRuleBlock(globalCss, headingHoverSelector)
+  const directHoverFocusBlock = extractCssRuleBlock(globalCss, directHoverFocusSelector)
+
+  const headingHoverOpacity = extractOpacityFromRule(headingHoverBlock, 'heading hover rule')
+  const directHoverFocusOpacity = extractOpacityFromRule(directHoverFocusBlock, 'direct hover / :focus-visible rule')
+
+  assert.ok(
+    directHoverFocusOpacity > headingHoverOpacity,
+    `Expected direct hover / :focus-visible opacity (${directHoverFocusOpacity}) to exceed heading hover opacity (${headingHoverOpacity})`,
+  )
+
+  const states = [
+    { label: 'heading hover', opacity: headingHoverOpacity },
+    { label: 'direct hover / :focus-visible', opacity: directHoverFocusOpacity },
+  ] as const
+
+  const headingTokens = [
+    { headings: 'h1/h2', token: 'primary' },
+    { headings: 'h3/h4', token: 'secondary' },
+  ] as const
+
+  for (const state of states) {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const { headings, token } of headingTokens) {
+        const composited = alphaBlend(palette[mode][token], palette[mode].background, state.opacity)
+        const ratio = contrastRatio(composited, palette[mode].background)
+        assert.ok(
+          ratio >= 3,
+          `Heading anchor ${state.label} (${mode} ${headings} ${token} at opacity ${state.opacity}) contrast ${ratio.toFixed(2)}:1 is below 3.0:1`,
+        )
+      }
+    }
+  }
+})
