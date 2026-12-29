@@ -50,13 +50,60 @@ function readConfig(root: HTMLElement): AskAiDatasetConfig | null {
   }
 }
 
-function renderAnswerParagraphs(
+const PARAGRAPH_BREAK_REGEX = /\r?\n(?:[ \t]*\r?\n)+/g
+
+export interface IncrementalAnswerRenderer {
+  update: (rawAnswer: string, citationIndexMap: ReadonlyMap<number, number>) => void
+  reset: () => void
+}
+
+export function citationIndexMapsEqual(
+  a: ReadonlyMap<number, number>,
+  b: ReadonlyMap<number, number>,
+): boolean {
+  if (a.size !== b.size) {
+    return false
+  }
+  for (const [key, value] of a) {
+    if (b.get(key) !== value) {
+      return false
+    }
+  }
+  return true
+}
+
+function populateParagraphElement(
+  p: HTMLElement,
+  text: string,
+  citationIndexMap: ReadonlyMap<number, number>,
+  citeLabelTemplate: string,
+) {
+  const doc = p.ownerDocument
+  p.textContent = ''
+  const segments = splitTextWithCitations(text, citationIndexMap)
+  for (const seg of segments) {
+    if (seg.type === 'text') {
+      p.appendChild(doc.createTextNode(seg.text))
+    }
+    else {
+      const chip = doc.createElement('button')
+      chip.type = 'button'
+      chip.className = 'ask-ai-cite-chip'
+      chip.dataset.cite = String(seg.index)
+      chip.textContent = `[${seg.index}]`
+      chip.setAttribute('aria-label', citeLabelTemplate.replace('{index}', String(seg.index)))
+      p.appendChild(chip)
+    }
+  }
+}
+
+export function renderAnswerParagraphs(
   container: HTMLElement,
   answerText: string,
   citationIndexMap: ReadonlyMap<number, number>,
   citeLabelTemplate: string,
-  onCiteClick: (index: number) => void,
 ) {
+  const doc = container.ownerDocument
   container.textContent = ''
   const paragraphs = answerText
     .split(/\n{2,}/)
@@ -64,31 +111,111 @@ function renderAnswerParagraphs(
     .filter(Boolean)
 
   for (const para of paragraphs) {
-    const p = document.createElement('p')
-    const segments = splitTextWithCitations(para, citationIndexMap)
-    for (const seg of segments) {
-      if (seg.type === 'text') {
-        p.appendChild(document.createTextNode(seg.text))
-      }
-      else {
-        const chip = document.createElement('button')
-        chip.type = 'button'
-        chip.className = 'ask-ai-cite-chip'
-        chip.dataset.cite = String(seg.index)
-        chip.textContent = `[${seg.index}]`
-        chip.setAttribute('aria-label', citeLabelTemplate.replace('{index}', String(seg.index)))
-        chip.addEventListener('click', () => onCiteClick(seg.index))
-        p.appendChild(chip)
-      }
-    }
+    const p = doc.createElement('p')
+    populateParagraphElement(p, para, citationIndexMap, citeLabelTemplate)
     container.appendChild(p)
   }
 }
 
-function renderSources(
+export function createIncrementalAnswerRenderer(
+  container: HTMLElement,
+  citeLabelTemplate: string,
+): IncrementalAnswerRenderer {
+  const doc = container.ownerDocument
+  let scanOffset = 0
+  let activeParagraphEl: HTMLElement | null = null
+  let lastRenderedActiveText: string | null = null
+
+  const update = (rawAnswer: string, citationIndexMap: ReadonlyMap<number, number>) => {
+    const tail = rawAnswer.slice(scanOffset)
+    PARAGRAPH_BREAK_REGEX.lastIndex = 0
+
+    let localOffset = 0
+    let match = PARAGRAPH_BREAK_REGEX.exec(tail)
+
+    while (match !== null) {
+      const completedRaw = tail.slice(localOffset, match.index)
+      localOffset = match.index + match[0].length
+
+      const sanitized = sanitizeAskAnswerText(completedRaw)
+      const completedParas = sanitized
+        ? sanitized.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+        : []
+
+      if (completedParas.length === 0) {
+        if (activeParagraphEl) {
+          activeParagraphEl.remove()
+          activeParagraphEl = null
+          lastRenderedActiveText = null
+        }
+      }
+      else {
+        let startIdx = 0
+        if (activeParagraphEl) {
+          if (completedParas[0] !== lastRenderedActiveText) {
+            populateParagraphElement(activeParagraphEl, completedParas[0], citationIndexMap, citeLabelTemplate)
+          }
+          // Freeze the completed paragraph DOM node so subsequent frames never rebuild it.
+          activeParagraphEl = null
+          lastRenderedActiveText = null
+          startIdx = 1
+        }
+        for (let i = startIdx; i < completedParas.length; i++) {
+          const p = doc.createElement('p')
+          populateParagraphElement(p, completedParas[i], citationIndexMap, citeLabelTemplate)
+          container.appendChild(p)
+        }
+      }
+
+      match = PARAGRAPH_BREAK_REGEX.exec(tail)
+    }
+
+    scanOffset += localOffset
+
+    const activeRaw = tail.slice(localOffset)
+    const activeSanitized = sanitizeAskAnswerText(activeRaw)
+    const activeParas = activeSanitized
+      ? activeSanitized.split(/\n{2,}/).map(p => p.trim()).filter(Boolean)
+      : []
+
+    if (activeParas.length === 0) {
+      if (activeParagraphEl) {
+        activeParagraphEl.remove()
+        activeParagraphEl = null
+        lastRenderedActiveText = null
+      }
+      return
+    }
+
+    const activeText = activeParas.length === 1 ? activeParas[0] : activeParas.join('\n')
+    if (activeParagraphEl && activeText === lastRenderedActiveText) {
+      return
+    }
+
+    if (!activeParagraphEl) {
+      activeParagraphEl = doc.createElement('p')
+      container.appendChild(activeParagraphEl)
+    }
+
+    populateParagraphElement(activeParagraphEl, activeText, citationIndexMap, citeLabelTemplate)
+    lastRenderedActiveText = activeText
+  }
+
+  const reset = () => {
+    container.textContent = ''
+    scanOffset = 0
+    activeParagraphEl = null
+    lastRenderedActiveText = null
+  }
+
+  return { update, reset }
+}
+
+export function renderSources(
   container: HTMLElement,
   sources: AskAiSource[],
 ): HTMLAnchorElement[] {
+  const doc = container.ownerDocument
   container.textContent = ''
   if (sources.length === 0) {
     container.hidden = true
@@ -99,16 +226,16 @@ function renderSources(
   const rows: HTMLAnchorElement[] = []
   for (const source of sources) {
     const num = source.citationIndex
-    const link = document.createElement('a')
+    const link = doc.createElement('a')
     link.className = 'ask-ai-source-row'
     link.href = source.url
     link.dataset.citeRow = String(num)
 
-    const titleSpan = document.createElement('span')
+    const titleSpan = doc.createElement('span')
     titleSpan.className = 'ask-ai-source-title'
     titleSpan.textContent = `[${num}] ${source.title}`
 
-    const langSpan = document.createElement('span')
+    const langSpan = doc.createElement('span')
     langSpan.className = 'ask-ai-source-lang'
     langSpan.textContent = source.locale.toUpperCase()
 
@@ -164,10 +291,19 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   let lastQuestion = ''
   let requestSeq = 0
   let cancelActiveRequest: (() => void) | null = null
+  let pendingStreamFrameId: number | null = null
   let scrollGuardController: AbortController | null = null
   let disposed = false
 
+  const cancelPendingStreamFrame = () => {
+    if (pendingStreamFrameId !== null) {
+      window.cancelAnimationFrame(pendingStreamFrameId)
+      pendingStreamFrameId = null
+    }
+  }
+
   const abortActiveRequest = () => {
+    cancelPendingStreamFrame()
     if (cancelActiveRequest) {
       const cancel = cancelActiveRequest
       cancelActiveRequest = null
@@ -434,6 +570,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     answer: string,
     sources: AskAiSource[],
     citationIndexMap: ReadonlyMap<number, number>,
+    renderSourcesNeeded = true,
   ) => {
     loadingEl.hidden = true
     const cleanAnswer = answer.trim()
@@ -441,13 +578,14 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       showFallbackCard('error')
       return
     }
-    renderSources(sourcesEl, sources)
+    if (renderSourcesNeeded) {
+      renderSources(sourcesEl, sources)
+    }
     renderAnswerParagraphs(
       answerEl,
       cleanAnswer,
       citationIndexMap,
       config.citeLabelTemplate,
-      highlightSourceRow,
     )
     provEl.hidden = false
     syncComposerDisabled(false)
@@ -469,7 +607,13 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     let eventDataLines: string[] = []
     let rawAnswer = ''
     const collectedChunks: RawAiSearchChunk[] = []
+    let currentSources: AskAiSource[] = []
+    let currentCitationIndexMap = new Map<number, number>()
+    let sourcesDirty = false
+    let answerDirty = false
     let finished = false
+
+    const answerRenderer = createIncrementalAnswerRenderer(answerEl, config.citeLabelTemplate)
 
     const normalizeOptions = {
       currentLang: config.currentLang,
@@ -477,6 +621,39 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       moreLocales: config.moreLocales,
       basePath: config.basePath,
       maxResults: config.maxResults || DEFAULT_AI_SEARCH_MAX_RESULTS,
+    }
+
+    const flushPendingFrame = () => {
+      if (disposed || seq !== requestSeq) {
+        return
+      }
+      if (sourcesDirty) {
+        const normalized = normalizeAskAiSources(collectedChunks, normalizeOptions)
+        const citationsChanged = !citationIndexMapsEqual(currentCitationIndexMap, normalized.citationIndexMap)
+        currentSources = normalized.sources
+        currentCitationIndexMap = normalized.citationIndexMap
+        renderSources(sourcesEl, currentSources)
+        sourcesDirty = false
+        if (citationsChanged && rawAnswer.length > 0) {
+          answerRenderer.reset()
+          answerDirty = true
+        }
+      }
+      if (answerDirty) {
+        loadingEl.hidden = true
+        answerRenderer.update(rawAnswer, currentCitationIndexMap)
+        answerDirty = false
+      }
+    }
+
+    const scheduleStreamFrame = () => {
+      if (pendingStreamFrameId !== null || disposed || seq !== requestSeq) {
+        return
+      }
+      pendingStreamFrameId = window.requestAnimationFrame(() => {
+        pendingStreamFrameId = null
+        flushPendingFrame()
+      })
     }
 
     const flushEvent = () => {
@@ -487,27 +664,19 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       eventDataLines = []
 
       const event = parseAskAiSseEventData(dataPayload)
-      if (event.chunks) {
+      if (event.chunks && event.chunks.length > 0) {
         collectedChunks.push(...event.chunks)
+        sourcesDirty = true
       }
       if (event.deltaText) {
         rawAnswer += event.deltaText
-        loadingEl.hidden = true
-        const { sources: partialSources, citationIndexMap } = normalizeAskAiSources(
-          collectedChunks,
-          normalizeOptions,
-        )
-        renderSources(sourcesEl, partialSources)
-        renderAnswerParagraphs(
-          answerEl,
-          sanitizeAskAnswerText(rawAnswer),
-          citationIndexMap,
-          config.citeLabelTemplate,
-          highlightSourceRow,
-        )
+        answerDirty = true
       }
       if (event.done) {
         finished = true
+      }
+      if (!finished && (sourcesDirty || answerDirty)) {
+        scheduleStreamFrame()
       }
     }
 
@@ -528,6 +697,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       while (true) {
         const { value, done } = await raceWithAbort(reader.read(), requestSignal)
         if (disposed || seq !== requestSeq) {
+          cancelPendingStreamFrame()
           await reader.cancel().catch(() => undefined)
           return
         }
@@ -559,22 +729,33 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
         }
       }
 
+      cancelPendingStreamFrame()
       if (disposed || seq !== requestSeq) {
         return
       }
-      const { sources: finalSources, citationIndexMap } = normalizeAskAiSources(
-        collectedChunks,
-        normalizeOptions,
+      const shouldRenderSources = sourcesDirty
+      if (sourcesDirty) {
+        const normalized = normalizeAskAiSources(collectedChunks, normalizeOptions)
+        currentSources = normalized.sources
+        currentCitationIndexMap = normalized.citationIndexMap
+        sourcesDirty = false
+      }
+      renderFinalAnswer(
+        sanitizeAskAnswerText(rawAnswer),
+        currentSources,
+        currentCitationIndexMap,
+        shouldRenderSources,
       )
-      renderFinalAnswer(sanitizeAskAnswerText(rawAnswer), finalSources, citationIndexMap)
     }
     catch (error) {
+      cancelPendingStreamFrame()
       if (!streamReachedEof) {
         await reader.cancel().catch(() => undefined)
       }
       throw error
     }
     finally {
+      cancelPendingStreamFrame()
       reader.releaseLock()
     }
   }
@@ -675,6 +856,21 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       }
     }
   }
+
+  answerEl.addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof Element)) {
+      return
+    }
+    const chip = target.closest<HTMLButtonElement>('button.ask-ai-cite-chip[data-cite]')
+    if (!chip || !answerEl.contains(chip)) {
+      return
+    }
+    const index = Number.parseInt(chip.dataset.cite ?? '', 10)
+    if (Number.isInteger(index) && index >= 1) {
+      highlightSourceRow(index)
+    }
+  }, { signal })
 
   fab.addEventListener('click', () => {
     setOpen(!isOpen)

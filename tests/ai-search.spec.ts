@@ -1332,4 +1332,183 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('提示词缓存详解')
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('中')
   })
+
+  test('(k) AskAi streaming optimization: dirty-flagged sources, frozen completed paragraphs, delegated citations, late chunks, and mid-stream cancel', async ({ page }) => {
+    let streamMode: 'multi-para' | 'late-chunks' | 'cancel-mid-stream' = 'multi-para'
+    const gates: { secondHalf: (() => void) | null, done: (() => void) | null } = {
+      secondHalf: null,
+      done: null,
+    }
+    const releaseGate = (key: 'secondHalf' | 'done') => {
+      const fn = gates[key]
+      gates[key] = null
+      fn?.()
+    }
+
+    activeApiHandler = async (req, res) => {
+      if (req.url !== '/chat/completions') {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+
+      res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' })
+
+      if (streamMode === 'multi-para') {
+        const chunks = [
+          {
+            id: 's1',
+            score: 0.95,
+            text: 'First source excerpt.',
+            item: { key: 'https://zhenjia.dev/en/posts/streaming-perf', metadata: { title: 'Streaming Perf Guide' } },
+          },
+          {
+            id: 's2',
+            score: 0.88,
+            text: 'Second source excerpt.',
+            item: { key: 'https://zhenjia.dev/posts/astro-islands', metadata: { title: 'Astro Islands Note' } },
+          },
+        ]
+        res.write(`event: chunks\ndata: ${JSON.stringify(chunks)}\n\n`)
+        // Burst multiple tokens in a single write to exercise rAF coalescing
+        res.write([
+          `data: ${JSON.stringify({ choices: [{ delta: { content: 'First paragraph ' } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: 'explains streaming [1].' } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: '\n\nSecond paragraph starts ' } }] })}\n\n`,
+        ].join(''))
+
+        await new Promise<void>((resolve) => {
+          gates.secondHalf = resolve
+        })
+
+        res.write([
+          `data: ${JSON.stringify({ choices: [{ delta: { content: 'and references [2].' } }] })}\n\n`,
+          `data: ${JSON.stringify({ choices: [{ delta: { content: '\n\nThird paragraph finishes cleanly.' } }] })}\n\n`,
+        ].join(''))
+
+        await new Promise<void>((resolve) => {
+          gates.done = resolve
+        })
+
+        res.write('data: [DONE]\n\n')
+        res.end()
+        return
+      }
+
+      if (streamMode === 'late-chunks') {
+        // Tokens arrive before chunks
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'See late citation [1].\n\nSecond paragraph ' } }] })}\n\n`)
+        await new Promise<void>((resolve) => {
+          gates.secondHalf = resolve
+        })
+        const lateChunks = [
+          {
+            id: 'late-1',
+            score: 0.92,
+            text: 'Late arriving source chunk.',
+            item: { key: 'https://zhenjia.dev/en/posts/late-chunk', metadata: { title: 'Late Chunk Article' } },
+          },
+        ]
+        res.write(`event: chunks\ndata: ${JSON.stringify(lateChunks)}\n\n`)
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'continues after chunks.' } }] })}\n\n`)
+        res.write('data: [DONE]\n\n')
+        res.end()
+        return
+      }
+
+      // cancel-mid-stream: send initial token then hold open until reset/close
+      res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Partial answer before cancel ' } }] })}\n\n`)
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle' })
+    await page.locator('#ask-ai-fab').click()
+    const panel = page.locator('#ask-ai-panel')
+    await expect(panel).toBeVisible()
+
+    // 1. Multi-paragraph stream: verify source rows and completed paragraphs keep DOM identity
+    streamMode = 'multi-para'
+    await page.locator('#ask-ai-input').fill('Test incremental streaming')
+    await page.locator('#ask-ai-send').click()
+
+    await expect(panel.locator('#ask-ai-answer p')).toHaveCount(2)
+    await expect(panel.locator('.ask-ai-source-row')).toHaveCount(2)
+    await expect(panel.locator('#ask-ai-loading')).toBeHidden()
+
+    // Tag initial source row and completed paragraph 1 DOM nodes
+    await page.evaluate(() => {
+      const firstSource = document.querySelector('#ask-ai-sources .ask-ai-source-row') as (HTMLElement & { __tag?: string }) | null
+      const firstPara = document.querySelector('#ask-ai-answer p') as (HTMLElement & { __tag?: string }) | null
+      if (firstSource) {
+        firstSource.__tag = 'source-initial'
+      }
+      if (firstPara) {
+        firstPara.__tag = 'para-0-frozen'
+      }
+    })
+
+    // Delegated citation click works mid-stream before [DONE]
+    await panel.locator('.ask-ai-cite-chip[data-cite="1"]').click()
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toHaveClass(/\bis-cited\b/)
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toBeFocused()
+
+    // Release remaining paragraphs while stream is still open, then verify frozen paragraph 1 + source row survive
+    releaseGate('secondHalf')
+
+    await expect(panel.locator('#ask-ai-answer p')).toHaveCount(3)
+    const midStreamTags = await page.evaluate(() => {
+      const firstSource = document.querySelector('#ask-ai-sources .ask-ai-source-row') as (HTMLElement & { __tag?: string }) | null
+      const firstPara = document.querySelector('#ask-ai-answer p') as (HTMLElement & { __tag?: string }) | null
+      return {
+        sourceTag: firstSource?.__tag ?? null,
+        paraTag: firstPara?.__tag ?? null,
+      }
+    })
+    expect(midStreamTags.sourceTag, 'source row DOM node must not be rebuilt on token-only events').toBe('source-initial')
+    expect(midStreamTags.paraTag, 'completed paragraph 1 DOM node must stay frozen during subsequent token frames').toBe('para-0-frozen')
+
+    // Now finish stream with [DONE] and verify reconciliation & preserved source row
+    releaseGate('done')
+
+    await expect(panel.locator('#ask-ai-prov')).toBeVisible()
+
+    const sourceTagAfterDone = await page.evaluate(() => {
+      const firstSource = document.querySelector('#ask-ai-sources .ask-ai-source-row') as (HTMLElement & { __tag?: string }) | null
+      return firstSource?.__tag ?? null
+    })
+    expect(sourceTagAfterDone, 'source row DOM node must not be rebuilt on clean finalization').toBe('source-initial')
+
+    // Delegated citation click also works after finalization
+    await panel.locator('.ask-ai-cite-chip[data-cite="2"]').click()
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="2"]')).toHaveClass(/\bis-cited\b/)
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="2"]')).toBeFocused()
+
+    // 2. Late chunks arriving mid-stream upgrade existing streamed paragraph citations
+    await page.locator('#ask-ai-reset').click()
+    streamMode = 'late-chunks'
+    await page.locator('#ask-ai-input').fill('Test late chunks')
+    await page.locator('#ask-ai-send').click()
+
+    await expect(panel.locator('#ask-ai-answer p')).toHaveCount(2)
+    await expect(panel.locator('.ask-ai-cite-chip')).toHaveCount(0)
+
+    releaseGate('secondHalf')
+
+    await expect(panel.locator('.ask-ai-cite-chip[data-cite="1"]')).toHaveCount(1)
+    await panel.locator('.ask-ai-cite-chip[data-cite="1"]').click()
+    await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toHaveClass(/\bis-cited\b/)
+
+    // 3. Mid-stream reset cancels pending frames and prevents post-reset DOM writes
+    await page.locator('#ask-ai-reset').click()
+    streamMode = 'cancel-mid-stream'
+    await page.locator('#ask-ai-input').fill('Test mid-stream reset')
+    await page.locator('#ask-ai-send').click()
+    await expect(panel.locator('#ask-ai-answer')).toContainText('Partial answer before cancel')
+
+    await page.locator('#ask-ai-reset').click()
+    await expect(page.locator('#ask-ai-view-empty')).toBeVisible()
+    await page.waitForTimeout(80)
+    await expect(page.locator('#ask-ai-view-empty')).toBeVisible()
+    await expect(page.locator('#ask-ai-view-answer')).toBeHidden()
+  })
 })
