@@ -12,12 +12,30 @@ function hasClass(node, targetClass) {
   return false
 }
 
+function makeFocusableRegion(node, label) {
+  node.properties ??= {}
+  if (node.properties.tabIndex === undefined && node.properties.tabindex === undefined) {
+    node.properties.tabIndex = 0
+  }
+  if (node.properties.role === undefined) {
+    node.properties.role = 'region'
+  }
+  if (
+    node.properties['aria-label'] === undefined
+    && node.properties.ariaLabel === undefined
+    && node.properties['aria-labelledby'] === undefined
+    && node.properties.ariaLabelledBy === undefined
+  ) {
+    node.properties['aria-label'] = label
+  }
+}
+
 export function rehypeScrollableRegions(options = {}) {
   const { defaultLocale = 'en' } = options
 
   return (tree, file) => {
     const locale = resolveVFileLocale(file, defaultLocale)
-    const { ariaScrollableTable, ariaScrollableEquation } = getAriaLabels(locale)
+    const { ariaScrollableTable, ariaScrollableEquation, ariaScrollableGallery } = getAriaLabels(locale)
 
     visit(tree, 'element', (node, index, parent) => {
       if (node.tagName === 'table' && parent && typeof index === 'number') {
@@ -41,21 +59,12 @@ export function rehypeScrollableRegions(options = {}) {
       }
 
       if (hasClass(node, 'katex-display')) {
-        node.properties ??= {}
-        if (node.properties.tabIndex === undefined && node.properties.tabindex === undefined) {
-          node.properties.tabIndex = 0
-        }
-        if (node.properties.role === undefined) {
-          node.properties.role = 'region'
-        }
-        if (
-          node.properties['aria-label'] === undefined
-          && node.properties.ariaLabel === undefined
-          && node.properties['aria-labelledby'] === undefined
-          && node.properties.ariaLabelledBy === undefined
-        ) {
-          node.properties['aria-label'] = ariaScrollableEquation
-        }
+        makeFocusableRegion(node, ariaScrollableEquation)
+        return
+      }
+
+      if (hasClass(node, 'gallery-container')) {
+        makeFocusableRegion(node, ariaScrollableGallery)
       }
     })
   }
