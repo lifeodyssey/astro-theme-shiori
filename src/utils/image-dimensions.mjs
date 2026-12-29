@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { lookup as dnsLookup } from 'node:dns/promises'
-import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { isIP } from 'node:net'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
 import sharp from 'sharp'
 
@@ -19,6 +19,11 @@ const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i
 const HTTP_URL_RE = /^https?:\/\//i
 const BLOCKED_HOSTNAME_SUFFIXES = ['.localhost', '.local', '.internal', '.localdomain']
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308])
+
+function isWithin(root, candidate) {
+  const name = relative(root, candidate)
+  return name !== '..' && !name.startsWith(`..${sep}`) && !isAbsolute(name)
+}
 
 function parseBooleanEnv(value) {
   if (typeof value !== 'string') {
@@ -704,9 +709,12 @@ export function createImageDimensionsResolver({
   now = Date.now,
   warn = console.warn,
 } = {}) {
-  const resolvedPublicDir = publicDir || resolve(projectRoot, 'public')
+  const resolvedProjectRoot = resolve(projectRoot)
+  const resolvedPublicDir = publicDir ? resolve(publicDir) : resolve(resolvedProjectRoot, 'public')
+  const resolvedThemePublicDir = themePublicDir ? resolve(themePublicDir) : undefined
   const normalizedBase = base && base !== '/' ? base.replace(/\/$/, '') : ''
   const limitRemote = createConcurrencyLimiter(concurrency)
+  const realRootCache = new Map()
 
   const inFlight = new Map()
   const warnedKeys = new Set()
@@ -803,35 +811,66 @@ export function createImageDimensionsResolver({
     }
   }
 
+  async function resolveRealRoot(root) {
+    if (realRootCache.has(root)) {
+      return realRootCache.get(root)
+    }
+    try {
+      const canonical = await realpath(root)
+      realRootCache.set(root, canonical)
+      return canonical
+    }
+    catch {
+      return null
+    }
+  }
+
   async function findLocalFile(localPath, filePath) {
     const candidates = []
     if (localPath.startsWith('/')) {
       const relFromPublic = localPath.slice(1)
-      candidates.push(resolve(resolvedPublicDir, relFromPublic))
+      candidates.push({ candidate: resolve(resolvedPublicDir, relFromPublic), root: resolvedPublicDir })
       if (normalizedBase && localPath.startsWith(`${normalizedBase}/`)) {
-        candidates.push(resolve(resolvedPublicDir, localPath.slice(normalizedBase.length + 1)))
+        candidates.push({
+          candidate: resolve(resolvedPublicDir, localPath.slice(normalizedBase.length + 1)),
+          root: resolvedPublicDir,
+        })
       }
-      if (themePublicDir) {
-        candidates.push(resolve(themePublicDir, relFromPublic))
+      if (resolvedThemePublicDir) {
+        candidates.push({ candidate: resolve(resolvedThemePublicDir, relFromPublic), root: resolvedThemePublicDir })
       }
     }
     else if (filePath) {
-      candidates.push(resolve(dirname(filePath), localPath))
+      candidates.push({ candidate: resolve(dirname(filePath), localPath), root: resolvedProjectRoot })
     }
     else {
-      candidates.push(resolve(projectRoot, localPath))
+      candidates.push({ candidate: resolve(resolvedProjectRoot, localPath), root: resolvedProjectRoot })
     }
 
-    for (const candidate of candidates) {
+    let escapedRoot = false
+    for (const { candidate, root } of candidates) {
+      if (!isWithin(root, candidate)) {
+        escapedRoot = true
+        continue
+      }
       try {
-        const fileStat = await stat(candidate)
+        const realCandidate = await realpath(candidate)
+        const realRoot = await resolveRealRoot(root)
+        if (!realRoot || !isWithin(realRoot, realCandidate)) {
+          escapedRoot = true
+          continue
+        }
+        const fileStat = await stat(realCandidate)
         if (fileStat.isFile()) {
-          return { resolvedPath: candidate, fileStat }
+          return { resolvedPath: candidate, realPath: realCandidate, fileStat }
         }
       }
       catch {
         // Try next candidate
       }
+    }
+    if (escapedRoot) {
+      warnOnce(`local:${localPath}`, `Blocked local image path outside allowed root: "${localPath}"`)
     }
     return null
   }
@@ -844,8 +883,8 @@ export function createImageDimensionsResolver({
       return null
     }
 
-    const { resolvedPath, fileStat } = found
-    const relKey = relative(projectRoot, resolvedPath).replace(/\\/g, '/')
+    const { resolvedPath, realPath, fileStat } = found
+    const relKey = relative(resolvedProjectRoot, resolvedPath).replace(/\\/g, '/')
     const cacheKey = `local:${relKey}`
     const cache = await ensureCacheLoaded()
     const cached = cache[cacheKey]
@@ -860,7 +899,7 @@ export function createImageDimensionsResolver({
 
     stats.misses += 1
     try {
-      const dims = await resolveWithSharp(resolvedPath)
+      const dims = await resolveWithSharp(realPath)
       if (!isValidDimensions(dims)) {
         stats.failed += 1
         warnOnce(cacheKey, `Could not determine dimensions for local image "${localPath}"`)
