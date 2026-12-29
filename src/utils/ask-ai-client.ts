@@ -166,6 +166,43 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   let cancelActiveRequest: (() => void) | null = null
   let scrollGuardController: AbortController | null = null
   let disposed = false
+  const savedInertStates = new Map<HTMLElement, boolean>()
+
+  const FOCUSABLE_SELECTOR = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(', ')
+
+  const isFocusableVisible = (el: HTMLElement): boolean => {
+    if (el.closest('[hidden], [inert]')) {
+      return false
+    }
+    if ('disabled' in el && Boolean((el as HTMLButtonElement).disabled)) {
+      return false
+    }
+    if (el.getClientRects().length === 0) {
+      return false
+    }
+    const style = getComputedStyle(el)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  }
+
+  const getPanelFocusableElements = (): HTMLElement[] =>
+    Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isFocusableVisible)
+
+  const focusPanelFallback = () => {
+    if (isFocusableVisible(openSearchBtn)) {
+      openSearchBtn.focus()
+      return
+    }
+    const focusable = getPanelFocusableElements()
+    const firstControl = focusable.find(el => el !== bodyEl) ?? focusable[0]
+    firstControl?.focus()
+  }
 
   const abortActiveRequest = () => {
     if (cancelActiveRequest) {
@@ -229,6 +266,35 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   ])
 
   const isMobileSheetVisible = () => isOpen && getComputedStyle(scrim).display !== 'none'
+
+  const restoreBackgroundInert = () => {
+    for (const [el, prevInert] of savedInertStates) {
+      if (el.isConnected) {
+        el.inert = prevInert
+      }
+    }
+    savedInertStates.clear()
+  }
+
+  const syncBackgroundInert = () => {
+    if (!isMobileSheetVisible()) {
+      restoreBackgroundInert()
+      return
+    }
+    const body = document.body
+    if (!body) {
+      return
+    }
+    for (const child of Array.from(body.children)) {
+      if (!(child instanceof HTMLElement) || child === root || child.contains(root)) {
+        continue
+      }
+      if (!savedInertStates.has(child)) {
+        savedInertStates.set(child, child.inert)
+      }
+      child.inert = true
+    }
+  }
 
   const canElementScrollVertically = (el: HTMLElement, deltaY: number): boolean => {
     if (el.scrollHeight <= el.clientHeight) {
@@ -378,6 +444,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     if (!nextOpen) {
       const hadActiveRequest = cancelActiveRequest !== null
       detachScrollGuard()
+      restoreBackgroundInert()
       requestSeq++
       abortActiveRequest()
       if (hadActiveRequest || !loadingEl.hidden) {
@@ -398,14 +465,19 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     }
     else {
       attachScrollGuard()
+      syncBackgroundInert()
       showView(currentView)
-      if (!input.disabled) {
-        window.requestAnimationFrame(() => {
-          if (!disposed && isOpen && !input.disabled) {
-            input.focus()
-          }
-        })
-      }
+      window.requestAnimationFrame(() => {
+        if (disposed || !isOpen) {
+          return
+        }
+        if (!input.disabled) {
+          input.focus()
+        }
+        else {
+          focusPanelFallback()
+        }
+      })
     }
   }
 
@@ -428,6 +500,9 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     retryBtn.hidden = kind === 'rate-limit'
     showView('limit')
     syncComposerDisabled(false)
+    if (isOpen && (input.disabled || !panel.contains(document.activeElement))) {
+      focusPanelFallback()
+    }
   }
 
   const renderFinalAnswer = (
@@ -598,6 +673,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     loadingEl.hidden = false
     showView('answer')
     syncComposerDisabled(true)
+    bodyEl.focus({ preventScroll: true })
 
     // Each request owns its own AbortController + timeout covering headers AND
     // full JSON body / SSE stream completion; cleared only in this request's finally.
@@ -733,9 +809,42 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
   }, { signal })
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && isOpen) {
+    if (!isOpen) {
+      return
+    }
+    if (event.key === 'Escape') {
       event.preventDefault()
       setOpen(false, true)
+      return
+    }
+    if (event.key !== 'Tab') {
+      return
+    }
+    const focusable = getPanelFocusableElements()
+    if (focusable.length === 0) {
+      event.preventDefault()
+      return
+    }
+    const first = focusable[0]
+    const last = focusable[focusable.length - 1]
+    const active = document.activeElement
+    const activeIndex = active instanceof HTMLElement ? focusable.indexOf(active) : -1
+
+    if (event.shiftKey) {
+      if (activeIndex <= 0) {
+        event.preventDefault()
+        last.focus()
+      }
+    }
+    else if (activeIndex === -1 || activeIndex >= focusable.length - 1) {
+      event.preventDefault()
+      first.focus()
+    }
+  }, { signal })
+
+  window.addEventListener('resize', () => {
+    if (isOpen) {
+      syncBackgroundInert()
     }
   }, { signal })
 
@@ -757,6 +866,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
     disposed = true
     requestSeq++
     detachScrollGuard()
+    restoreBackgroundInert()
     abortActiveRequest()
     listenerController.abort()
   }

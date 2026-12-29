@@ -29,6 +29,7 @@ const retryLabel = currentUI.askAiRetry ?? enUI.askAiRetry ?? 'Try again'
 const resetLabel = currentUI.askAiReset ?? enUI.askAiReset ?? 'New question'
 const sendLabel = currentUI.askAiSend ?? enUI.askAiSend ?? 'Send'
 const inputLabel = currentUI.askAiInputLabel ?? enUI.askAiInputLabel ?? 'Ask a question'
+const bodyLabel = currentUI.askAiBodyLabel ?? enUI.askAiBodyLabel ?? 'Ask Blog content'
 const citeLabelTemplate = currentUI.askAiCiteLabel ?? enUI.askAiCiteLabel ?? 'View source {index}'
 const starters = currentUI.askAiStarters ?? enUI.askAiStarters ?? []
 
@@ -64,6 +65,7 @@ const askAiConfig = JSON.stringify({
       id="ask-ai-panel"
       class="ask-ai-panel"
       role="dialog"
+      aria-modal="true"
       aria-label={title}
       hidden
     >
@@ -102,7 +104,12 @@ const askAiConfig = JSON.stringify({
         </div>
       </div>
 
-      <div class="ask-ai-body">
+      <div
+        class="ask-ai-body"
+        tabindex="0"
+        role="region"
+        aria-label={bodyLabel}
+      >
         <div id="ask-ai-view-empty" class="ask-ai-view">
           <p class="ask-ai-intro">{intro}</p>
           <div class="ask-ai-starter-list">

@@ -89,6 +89,7 @@ export interface Translation extends AriaLabels {
   askAiReset?: string
   askAiSend?: string
   askAiInputLabel?: string
+  askAiBodyLabel?: string
   askAiCiteLabel?: string
   askAiStarters?: string[]
 }
@@ -176,6 +177,7 @@ export const ui: Record<Language, Translation> = {
     askAiReset: 'New question',
     askAiSend: 'Send',
     askAiInputLabel: 'Ask a question',
+    askAiBodyLabel: 'Ask Blog content',
     askAiCiteLabel: 'View source {index}',
     askAiStarters: [
       'Summarize the main ideas of this page',
@@ -284,6 +286,7 @@ export const ui: Record<Language, Translation> = {
     askAiReset: '新しく質問する',
     askAiSend: '送信',
     askAiInputLabel: '質問を入力',
+    askAiBodyLabel: 'ブログへの質問内容',
     askAiCiteLabel: '出典 {index} を見る',
     askAiStarters: [
       'このページの要点をまとめて',
@@ -430,6 +433,7 @@ export const ui: Record<Language, Translation> = {
     askAiReset: '重新提问',
     askAiSend: '发送',
     askAiInputLabel: '输入问题',
+    askAiBodyLabel: '问博客内容',
     askAiCiteLabel: '查看来源 {index}',
     askAiStarters: [
       '总结这篇文章的核心观点',
