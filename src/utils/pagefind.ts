@@ -1,4 +1,4 @@
-import { collapseAndRankSearchResults } from '@/utils/multilingual-search'
+import { collapseAndRankSearchResults, resolveSearchResultLang } from '@/utils/multilingual-search'
 
 export interface PagefindInputOptions {
   searchLabel?: string
@@ -229,6 +229,19 @@ function resolvePagefindCurrentLang(options: MountPagefindOptions): string {
   return options.defaultLocale?.trim() || 'zh'
 }
 
+function updatePagefindResultLang(element: HTMLElement, langAttr: string | null) {
+  const current = element.getAttribute('lang')
+  if (!langAttr) {
+    if (current !== null) {
+      element.removeAttribute('lang')
+    }
+    return
+  }
+  if (current !== langAttr) {
+    element.setAttribute('lang', langAttr)
+  }
+}
+
 function updatePagefindResultBadge(titleEl: Element | null, badgeText: string | null) {
   if (!titleEl) {
     return
@@ -239,6 +252,9 @@ function updatePagefindResultBadge(titleEl: Element | null, badgeText: string | 
     return
   }
   if (existing) {
+    if (existing.getAttribute('aria-hidden') !== 'true') {
+      existing.setAttribute('aria-hidden', 'true')
+    }
     if (existing.textContent !== badgeText) {
       existing.textContent = badgeText
     }
@@ -247,6 +263,7 @@ function updatePagefindResultBadge(titleEl: Element | null, badgeText: string | 
   const badge = document.createElement('span')
   badge.className = 'pagefind-ui__result-locale'
   badge.setAttribute(MULTILINGUAL_BADGE_ATTR, '')
+  badge.setAttribute('aria-hidden', 'true')
   badge.textContent = badgeText
   titleEl.appendChild(badge)
 }
@@ -617,9 +634,10 @@ export function reconcilePagefindResults(
     return emptySummary
   }
 
+  const currentLang = resolvePagefindCurrentLang(options)
   const collapsed = collapseAndRankSearchResults(resolved, {
     query,
-    currentLang: resolvePagefindCurrentLang(options),
+    currentLang,
     defaultLocale: options.defaultLocale ?? 'zh',
     moreLocales: options.moreLocales ?? ['en', 'ja'],
     basePath: options.basePath ?? '',
@@ -636,6 +654,7 @@ export function reconcilePagefindResults(
       if (candidate.element.hasAttribute(MULTILINGUAL_COLLAPSED_ATTR)) {
         candidate.element.removeAttribute(MULTILINGUAL_COLLAPSED_ATTR)
       }
+      updatePagefindResultLang(candidate.element, resolveSearchResultLang(winner.lang, currentLang))
       updatePagefindResultBadge(candidate.titleEl, winner.langBadge)
     }
     else {
@@ -645,6 +664,7 @@ export function reconcilePagefindResults(
       if (!candidate.element.hasAttribute(MULTILINGUAL_COLLAPSED_ATTR)) {
         candidate.element.setAttribute(MULTILINGUAL_COLLAPSED_ATTR, 'true')
       }
+      updatePagefindResultLang(candidate.element, null)
       updatePagefindResultBadge(candidate.titleEl, null)
     }
   }

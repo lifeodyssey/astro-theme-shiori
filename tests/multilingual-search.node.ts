@@ -6,6 +6,7 @@ import {
   formatLanguageBadge,
   parseCanonicalSearchUrl,
   resolvePreferredLangOrder,
+  resolveSearchResultLang,
 } from '../src/utils/multilingual-search.ts'
 import { formatCollapsedPagefindMessage } from '../src/utils/pagefind.ts'
 
@@ -150,6 +151,46 @@ test('formatLanguageBadge returns muted tag only when displayed lang differs fro
   assert.equal(formatLanguageBadge('ja', 'zh'), 'JA')
   assert.equal(formatLanguageBadge('zh-tw', 'en'), '繁')
   assert.equal(formatLanguageBadge('', 'zh'), null)
+})
+
+test('resolveSearchResultLang maps configured locales to canonical BCP 47 tags and suppresses same-language or unknown inputs', () => {
+  // Canonical BCP 47 conversions across all configured locales
+  assert.equal(resolveSearchResultLang('zh', 'en'), 'zh-CN')
+  assert.equal(resolveSearchResultLang('zh-cn', 'en'), 'zh-CN')
+  assert.equal(resolveSearchResultLang('zh-tw', 'en'), 'zh-TW')
+  assert.equal(resolveSearchResultLang('zh-hk', 'en'), 'zh-TW')
+  assert.equal(resolveSearchResultLang('en', 'zh'), 'en')
+  assert.equal(resolveSearchResultLang('ja', 'zh'), 'ja')
+  assert.equal(resolveSearchResultLang('ko', 'zh'), 'ko')
+  assert.equal(resolveSearchResultLang('de', 'zh'), 'de')
+  assert.equal(resolveSearchResultLang('es', 'zh'), 'es')
+  assert.equal(resolveSearchResultLang('fr', 'zh'), 'fr')
+  assert.equal(resolveSearchResultLang('pl', 'zh'), 'pl')
+  assert.equal(resolveSearchResultLang('pt', 'zh'), 'pt')
+  assert.equal(resolveSearchResultLang('ru', 'zh'), 'ru')
+
+  // Case-insensitive and whitespace-trimmed inputs, plus region subtags
+  assert.equal(resolveSearchResultLang('  EN  ', 'zh'), 'en')
+  assert.equal(resolveSearchResultLang('ZH-TW', 'zh'), 'zh-TW')
+  assert.equal(resolveSearchResultLang('zh', 'zh-tw'), 'zh-CN')
+  assert.equal(resolveSearchResultLang('en-US', 'zh'), 'en')
+  assert.equal(resolveSearchResultLang('ja-JP', 'zh'), 'ja')
+
+  // Same-language suppression (including canonicalized equivalents)
+  assert.equal(resolveSearchResultLang('zh', 'zh'), null)
+  assert.equal(resolveSearchResultLang('zh', 'zh-CN'), null)
+  assert.equal(resolveSearchResultLang('zh-cn', 'zh'), null)
+  assert.equal(resolveSearchResultLang('zh-tw', 'zh-tw'), null)
+  assert.equal(resolveSearchResultLang('zh-hk', 'zh-TW'), null)
+  assert.equal(resolveSearchResultLang('en', 'en'), null)
+  assert.equal(resolveSearchResultLang('en', 'en-US'), null)
+  assert.equal(resolveSearchResultLang('ja', 'ja'), null)
+
+  // Empty or unknown locales return null rather than guessing
+  assert.equal(resolveSearchResultLang('', 'zh'), null)
+  assert.equal(resolveSearchResultLang('   ', 'en'), null)
+  assert.equal(resolveSearchResultLang('xx', 'zh'), null)
+  assert.equal(resolveSearchResultLang('unknown', 'en'), null)
 })
 
 test('3-language same-slug collapse picks currentLang for Latin tech query on zh page with NO badge', () => {

@@ -21,6 +21,22 @@ const LANGUAGE_BADGE_MAP: Record<string, string> = {
   'ru': 'RU',
 }
 
+const BCP47_LANGUAGE_MAP: Record<string, string> = {
+  'zh': 'zh-CN',
+  'zh-cn': 'zh-CN',
+  'zh-tw': 'zh-TW',
+  'zh-hk': 'zh-TW',
+  'en': 'en',
+  'ja': 'ja',
+  'ko': 'ko',
+  'de': 'de',
+  'es': 'es',
+  'fr': 'fr',
+  'pl': 'pl',
+  'pt': 'pt',
+  'ru': 'ru',
+}
+
 export interface MultilingualSearchLocaleConfig {
   currentLang: string
   defaultLocale?: string
@@ -307,6 +323,38 @@ export function formatLanguageBadge(lang: string, currentLang: string): string |
     return null
   }
   return LANGUAGE_BADGE_MAP[lowerLang] ?? trimmedLang.toUpperCase()
+}
+
+function normalizeBcp47LanguageTag(raw: string): string | null {
+  const lower = raw.trim().toLowerCase()
+  if (!lower) {
+    return null
+  }
+  if (Object.hasOwn(BCP47_LANGUAGE_MAP, lower)) {
+    return BCP47_LANGUAGE_MAP[lower]
+  }
+  const primary = lower.split('-')[0] ?? ''
+  if (primary && primary !== 'zh' && Object.hasOwn(BCP47_LANGUAGE_MAP, primary)) {
+    return BCP47_LANGUAGE_MAP[primary]
+  }
+  return null
+}
+
+/**
+ * Resolve the canonical BCP 47 `lang` attribute value for a search result item.
+ * Returns `null` when the locale is empty, unknown, or matches `currentLang`
+ * so same-language results inherit the document `lang` without redundant overrides.
+ */
+export function resolveSearchResultLang(lang: string, currentLang: string): string | null {
+  const resolvedLang = normalizeBcp47LanguageTag(lang)
+  if (!resolvedLang) {
+    return null
+  }
+  const resolvedCurrent = normalizeBcp47LanguageTag(currentLang)
+  if (resolvedCurrent && resolvedLang === resolvedCurrent) {
+    return null
+  }
+  return resolvedLang
 }
 
 interface VariantEntry<T extends SearchResultCandidate> {

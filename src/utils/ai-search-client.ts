@@ -13,7 +13,11 @@ import {
   stripMarkdownAndHtml,
   validateSafeHttpUrl,
 } from '@/utils/ai-search'
-import { collapseAndRankSearchResults, formatLanguageBadge } from '@/utils/multilingual-search'
+import {
+  collapseAndRankSearchResults,
+  formatLanguageBadge,
+  resolveSearchResultLang,
+} from '@/utils/multilingual-search'
 import { ensureStylesheet } from '@/utils/stylesheet'
 
 export interface MountAiSearchOptions {
@@ -326,6 +330,10 @@ export function mountAiSearchUI(
     for (const item of items) {
       const li = document.createElement('li')
       li.className = 'ai-search-result'
+      const itemLang = resolveSearchResultLang(item.locale, options.currentLang)
+      if (itemLang) {
+        li.setAttribute('lang', itemLang)
+      }
 
       const header = document.createElement('div')
       header.className = 'ai-search-result-header'
@@ -342,6 +350,7 @@ export function mountAiSearchUI(
       if (badgeText) {
         const badge = document.createElement('span')
         badge.className = 'ai-search-result-locale'
+        badge.setAttribute('aria-hidden', 'true')
         badge.textContent = badgeText
         header.appendChild(badge)
       }
