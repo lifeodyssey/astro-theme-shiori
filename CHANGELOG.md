@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.2 - 2026-12-29
+
+### Bug Fixes
+
+- **Explicit UnoCSS stylesheet imports for `injectRoute()` theme pages** (#121):
+  - Explicitly imported `@unocss/reset/tailwind.css` and `uno.css` in `src/layouts/Layout.astro` and set `injectReset: false, injectEntry: false` in `integration.ts` so UnoCSS reset, theme tokens, and utility classes are reliably bundled and linked across all `injectRoute()` theme pages on `astro@7.5.3+`.
+  - Added consumer-fixture build-time stylesheet regression tests in `tests/stylesheet-scoping.node.ts`.
+
 ## 0.4.1 - 2026-12-28
 
 ### Features & Bug Fixes
