@@ -9,9 +9,9 @@ import retypeset from '../integration.ts'
 
 const cases: { name: string, input: AstroConfig['prefetch'], expected: AstroConfig['prefetch'] }[] = [
   {
-    name: 'an unspecified setting keeps viewport prefetch for existing consumers',
+    name: 'an unspecified setting disables prefetch by default',
     input: undefined,
-    expected: { prefetchAll: true, defaultStrategy: 'viewport' },
+    expected: false,
   },
   { name: 'explicit false disables prefetch', input: false, expected: false },
   { name: 'explicit true retains Astro defaults', input: true, expected: true },

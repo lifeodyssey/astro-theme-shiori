@@ -135,11 +135,26 @@ pnpm build  # → dist/
 ### What the integration does
 
 - Loads `default-config.yaml` (shipped with the package), deep-merges your `retypeset.config.yaml` on top, and validates the result with Zod. The merged config is exposed to the theme via a Vite virtual module (`virtual:retypeset/config`) — every theme file that does `import ... from '@/config'` automatically picks up your overrides without any code change on your side.
-- Drives Astro's top-level config from the same YAML: `site`, `base`, `build.format`, `trailingSlash`, `prefetch`, `i18n`, and `image.domains` are all set automatically.
+- Drives Astro's top-level config from the same YAML: `site`, `base`, `build.format`, `trailingSlash`, `i18n`, and `image.domains` are set automatically, and `prefetch` defaults to `false` unless configured in `astro.config.ts`.
 - Registers UnoCSS (with the theme's `uno.config.ts`), MDX, partytown (when `seo.umamiAnalyticsID` is configured), sitemap, and pagefind — so you do not import any of them yourself.
 - Injects all theme routes (`posts/[slug]`, `tags/[tag]`, RSS, OG images, `robots.txt`, `/llms.txt`, `/llms-full.txt`, etc.) via Astro's `injectRoute` API.
 - Preserves your project's `publicDir`. Theme fonts and icons are served as fallbacks in development and added to the static build before search indexing. Your public files take precedence; a theme asset that collides with a generated route fails the build instead of replacing that route.
 - Configures Astro 7's unified Markdown processor with the theme's remark/rehype plugins, retaining existing Markdown behavior and HTML whitespace compression.
+
+### Prefetching
+
+Astro link prefetching is **disabled by default** (`prefetch: false`) so link-dense pages do not fire speculative HTML requests on load or scroll (which can trigger `503` responses on hosts such as Cloudflare Pages). To opt in, set `prefetch` in your `astro.config.ts` — the integration preserves any explicit setting unchanged:
+
+```ts
+// astro.config.ts
+import { defineConfig } from 'astro/config'
+import retypeset from 'retypeset-odyssey/integration'
+
+export default defineConfig({
+  prefetch: true, // or { prefetchAll: true, defaultStrategy: 'hover' }
+  integrations: [retypeset()],
+})
+```
 
 ### Standalone HTML pages (experimental)
 

@@ -38,6 +38,8 @@ export default defineConfig({
 })
 ```
 
+> Prefetching is off by default (`prefetch: false`). To opt in, set `prefetch: true` or an Astro prefetch options object in `astro.config.ts`; the integration preserves explicit values unchanged.
+
 `retypeset.config.yaml` — any subset of the keys in section 2; everything
 omitted falls back to the theme's `default-config.yaml`.
 
