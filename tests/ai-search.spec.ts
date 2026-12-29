@@ -240,9 +240,12 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     const links = modal.locator('.ai-search-result-link')
     await expect(links).toHaveCount(2)
     await expect(links.nth(0)).toHaveText('Agent 外壳实践')
+    await expect(rows.nth(0)).not.toHaveAttribute('lang', /.*/)
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveCount(0)
     await expect(links.nth(1)).toHaveText('English Only Note')
+    await expect(rows.nth(1)).toHaveAttribute('lang', 'en')
     await expect(rows.nth(1).locator('.ai-search-result-locale')).toHaveText('EN')
+    await expect(rows.nth(1).locator('.ai-search-result-locale')).toHaveAttribute('aria-hidden', 'true')
 
     // Verify XSS payload did not execute and was stripped to safe text
     const xssTriggered = await page.evaluate(() => Boolean((window as unknown as { __xss?: boolean }).__xss))
@@ -432,8 +435,14 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     const sourceRow3 = panel.locator('.ask-ai-source-row[data-cite-row="3"]')
     const sourceRow5 = panel.locator('.ask-ai-source-row[data-cite-row="5"]')
     await expect(sourceRow1).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/first-en')
+    await expect(sourceRow1.locator('.ask-ai-source-title')).toHaveAttribute('lang', 'en')
+    await expect(sourceRow1.locator('.ask-ai-source-lang')).toHaveAttribute('aria-hidden', 'true')
     await expect(sourceRow3).toHaveAttribute('href', 'https://zhenjia.dev/posts/third-zh')
+    await expect(sourceRow3.locator('.ask-ai-source-title')).not.toHaveAttribute('lang', /.*/)
+    await expect(sourceRow3.locator('.ask-ai-source-lang')).toHaveAttribute('aria-hidden', 'true')
     await expect(sourceRow5).toHaveAttribute('href', 'https://zhenjia.dev/posts/fourth-zh')
+    await expect(sourceRow5.locator('.ask-ai-source-title')).not.toHaveAttribute('lang', /.*/)
+    await expect(sourceRow5.locator('.ask-ai-source-lang')).toHaveAttribute('aria-hidden', 'true')
     await expect(panel.locator('.ask-ai-source-row')).toHaveCount(3)
     expect(capturedBodies[0]?.stream).toBe(true)
 
@@ -451,8 +460,14 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     chatMode = 'json-order'
     await page.locator('#ask-ai-input').fill('测试 JSON 引用顺序')
     await page.locator('#ask-ai-send').click()
-    await expect(panel.locator('.ask-ai-source-row[data-cite-row="1"]')).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/coding-agent-cost')
-    await expect(panel.locator('.ask-ai-source-row[data-cite-row="2"]')).toHaveAttribute('href', 'https://zhenjia.dev/posts/deepseek-harness')
+    const jsonSourceRow1 = panel.locator('.ask-ai-source-row[data-cite-row="1"]')
+    const jsonSourceRow2 = panel.locator('.ask-ai-source-row[data-cite-row="2"]')
+    await expect(jsonSourceRow1).toHaveAttribute('href', 'https://zhenjia.dev/en/posts/coding-agent-cost')
+    await expect(jsonSourceRow1.locator('.ask-ai-source-title')).toHaveAttribute('lang', 'en')
+    await expect(jsonSourceRow1.locator('.ask-ai-source-lang')).toHaveAttribute('aria-hidden', 'true')
+    await expect(jsonSourceRow2).toHaveAttribute('href', 'https://zhenjia.dev/posts/deepseek-harness')
+    await expect(jsonSourceRow2.locator('.ask-ai-source-title')).not.toHaveAttribute('lang', /.*/)
+    await expect(jsonSourceRow2.locator('.ask-ai-source-lang')).toHaveAttribute('aria-hidden', 'true')
 
     // V1: verify open answer popover right edge matches pill right edge pixel-for-pixel on 1440x900 & 1024x768
     for (const vp of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
@@ -1274,18 +1289,23 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
 
     // Card 0: high-relevance monolingual EN (0.95) outranks collapsed ZH (0.88) -> EN badge shown
     await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('KV Cache Economics Deep Dive')
+    await expect(rows.nth(0)).toHaveAttribute('lang', 'en')
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('EN')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveAttribute('aria-hidden', 'true')
 
-    // Card 1: 3-language collapsed article picks ZH on zh page -> NO badge
+    // Card 1: 3-language collapsed article picks ZH on zh page -> NO badge or redundant lang
     await expect(rows.nth(1).locator('.ai-search-result-link')).toHaveText('Coding Agent 成本控制实践')
+    await expect(rows.nth(1)).not.toHaveAttribute('lang', /.*/)
     await expect(rows.nth(1).locator('.ai-search-result-locale')).toHaveCount(0)
 
-    // 2. Japanese kana query on / (zh) -> picks JA variant with JA badge
+    // 2. Japanese kana query on / (zh) -> picks JA variant with JA badge and lang="ja"
     await input.fill('プロンプト')
     await input.press('Enter')
     await expect(rows).toHaveCount(1, { timeout: 3000 })
     await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('プロンプトキャッシュ実践')
+    await expect(rows.nth(0)).toHaveAttribute('lang', 'ja')
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('JA')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveAttribute('aria-hidden', 'true')
 
     // 3. Zero horizontal overflow at 320px, 375px, 1440px in light & dark mode with rendered cards + badge
     for (const theme of ['light', 'dark'] as const) {
@@ -1322,7 +1342,7 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
       }
     }
 
-    // 4. Chinese query on /en -> picks ZH variant with 中 badge
+    // 4. Chinese query on /en -> picks ZH variant with 中 badge and lang="zh-CN"
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`${baseUrl}/en`, { waitUntil: 'networkidle' })
     await page.locator('#search-button').click()
@@ -1330,6 +1350,8 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await modal.locator('.ai-search-input').press('Enter')
     await expect(rows).toHaveCount(1, { timeout: 3000 })
     await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('提示词缓存详解')
+    await expect(rows.nth(0)).toHaveAttribute('lang', 'zh-CN')
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('中')
+    await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveAttribute('aria-hidden', 'true')
   })
 })

@@ -490,11 +490,12 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
     const searchInput = modal.locator('.pagefind-ui__search-input')
     await expect(searchInput).toBeVisible()
 
-    // 1. Standard per-locale Pagefind query on / (zh) shows same-language card with NO badge
+    // 1. Standard per-locale Pagefind query on / (zh) shows same-language card with NO badge or lang override
     await searchInput.fill('关于')
     const results = modal.locator('.pagefind-ui__results')
     await expect(results).toBeVisible()
     await expect(results.locator('.pagefind-ui__result:not([hidden])')).toHaveCount(1)
+    await expect(results.locator('.pagefind-ui__result:not([hidden])').first()).not.toHaveAttribute('lang', /.*/)
     await expect(results.locator('[data-multilingual-badge]')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(modal).not.toHaveAttribute('open', '')
@@ -580,10 +581,15 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
         'C zh',
         'D en',
       ])
+      await expect(pVisibleRows.nth(0)).not.toHaveAttribute('lang', /.*/)
       await expect(pVisibleRows.nth(0).locator('[data-multilingual-badge]')).toHaveCount(0)
+      await expect(pVisibleRows.nth(1)).not.toHaveAttribute('lang', /.*/)
       await expect(pVisibleRows.nth(1).locator('[data-multilingual-badge]')).toHaveCount(0)
+      await expect(pVisibleRows.nth(2)).not.toHaveAttribute('lang', /.*/)
       await expect(pVisibleRows.nth(2).locator('[data-multilingual-badge]')).toHaveCount(0)
+      await expect(pVisibleRows.nth(3)).toHaveAttribute('lang', 'en')
       await expect(pVisibleRows.nth(3).locator('[data-multilingual-badge]')).toHaveText('EN')
+      await expect(pVisibleRows.nth(3).locator('[data-multilingual-badge]')).toHaveAttribute('aria-hidden', 'true')
       await expect(pLoadMore).toBeVisible()
 
       // Batch 1 message & status report honest loaded unique count 4 (neither 7 nor 5)
@@ -607,6 +613,8 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
         'E zh',
       ])
       await expect(pResults.locator('.pagefind-ui__result:not([hidden]) [data-multilingual-badge]')).toHaveCount(0)
+      // All visible zh winners have no redundant lang, and collapsed EN duplicates had their stale lang removed
+      await expect(pResults.locator('.pagefind-ui__result[lang]')).toHaveCount(0)
 
       // F2: both .pagefind-ui__message and [data-pagefind-status] report exact collapsed count 5 (NOT 7)
       await expect(pMessage).toContainText('5', { timeout: 3000 })
@@ -739,6 +747,16 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
 
         await expect(message).toHaveText(expectedMessage, { timeout: 3000 })
         await expect(status).toHaveText(expectedMessage, { timeout: 3000 })
+
+        if (path === '/en') {
+          // On /en, A zh, C zh, E zh are cross-language winners with lang="zh-CN" and aria-hidden badge
+          await expect(visibleRows.nth(0)).toHaveAttribute('lang', 'zh-CN')
+          await expect(visibleRows.nth(0).locator('[data-multilingual-badge]')).toHaveAttribute('aria-hidden', 'true')
+          await expect(visibleRows.nth(1)).not.toHaveAttribute('lang', /.*/)
+          await expect(visibleRows.nth(2)).toHaveAttribute('lang', 'zh-CN')
+          await expect(visibleRows.nth(3)).not.toHaveAttribute('lang', /.*/)
+          await expect(visibleRows.nth(4)).toHaveAttribute('lang', 'zh-CN')
+        }
       }
       finally {
         await testPage.close()

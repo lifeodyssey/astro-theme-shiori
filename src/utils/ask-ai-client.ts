@@ -10,6 +10,7 @@ import {
   sanitizeAskAnswerText,
   splitTextWithCitations,
 } from '@/utils/ai-search'
+import { resolveSearchResultLang } from '@/utils/multilingual-search'
 
 interface AskAiDatasetConfig {
   endpoint: string
@@ -88,6 +89,7 @@ function renderAnswerParagraphs(
 function renderSources(
   container: HTMLElement,
   sources: AskAiSource[],
+  currentLang: string,
 ): HTMLAnchorElement[] {
   container.textContent = ''
   if (sources.length === 0) {
@@ -106,10 +108,15 @@ function renderSources(
 
     const titleSpan = document.createElement('span')
     titleSpan.className = 'ask-ai-source-title'
+    const sourceLang = resolveSearchResultLang(source.locale, currentLang)
+    if (sourceLang) {
+      titleSpan.setAttribute('lang', sourceLang)
+    }
     titleSpan.textContent = `[${num}] ${source.title}`
 
     const langSpan = document.createElement('span')
     langSpan.className = 'ask-ai-source-lang'
+    langSpan.setAttribute('aria-hidden', 'true')
     langSpan.textContent = source.locale.toUpperCase()
 
     link.append(titleSpan, langSpan)
@@ -441,7 +448,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
       showFallbackCard('error')
       return
     }
-    renderSources(sourcesEl, sources)
+    renderSources(sourcesEl, sources, config.currentLang)
     renderAnswerParagraphs(
       answerEl,
       cleanAnswer,
@@ -497,7 +504,7 @@ function mountAskAiInstance(root: HTMLElement): AskAiInstance | null {
           collectedChunks,
           normalizeOptions,
         )
-        renderSources(sourcesEl, partialSources)
+        renderSources(sourcesEl, partialSources, config.currentLang)
         renderAnswerParagraphs(
           answerEl,
           sanitizeAskAnswerText(rawAnswer),
