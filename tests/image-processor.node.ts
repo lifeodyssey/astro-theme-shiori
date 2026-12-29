@@ -1,7 +1,7 @@
 import type { AstroConfig } from 'astro'
 import type { Buffer } from 'node:buffer'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
@@ -930,4 +930,111 @@ test('regression: integration wires rehypeImageProcessor with local resolution e
   await generatedHook({ dir: pathToFileURL(`${join(root, 'dist')}/`) } as Parameters<typeof generatedHook>[0])
   const persisted = JSON.parse(await readFile(cachePath, 'utf8'))
   assert.equal(persisted['local:public/images/check.png']?.width, 320, 'cache should flush once during astro:build:generated')
+})
+
+test('blocks local image path traversal, percent-encoded traversal, and symlink escapes outside allowed roots', async (t) => {
+  const outer = await mkdtemp(join(tmpdir(), 'retypeset-img-traversal-'))
+  t.after(() => rm(outer, { recursive: true, force: true }))
+
+  const projectRoot = join(outer, 'project')
+  const publicDir = join(projectRoot, 'public')
+  const postDir = join(projectRoot, 'src/content/posts/hello')
+  const sharedDir = join(projectRoot, 'src/content/posts/shared')
+  const secretDir = join(projectRoot, 'src/private')
+  await Promise.all([
+    mkdir(publicDir, { recursive: true }),
+    mkdir(postDir, { recursive: true }),
+    mkdir(sharedDir, { recursive: true }),
+    mkdir(secretDir, { recursive: true }),
+  ])
+
+  const outsideCanaryPath = join(outer, 'outside-canary.png')
+  const legitPublicPath = join(publicDir, 'legit.png')
+  const sharedSiblingPath = join(sharedDir, 'diagram.png')
+  const privateProjectPath = join(secretDir, 'secret.png')
+
+  await Promise.all([
+    writeFile(outsideCanaryPath, await makePngBuffer(13, 7)),
+    writeFile(legitPublicPath, await makePngBuffer(5, 3)),
+    writeFile(sharedSiblingPath, await makePngBuffer(11, 9)),
+    writeFile(privateProjectPath, await makePngBuffer(17, 19)),
+  ])
+
+  await Promise.all([
+    symlink(outsideCanaryPath, join(publicDir, 'linked-canary.png')),
+    symlink(privateProjectPath, join(publicDir, 'linked-private.png')),
+    symlink(legitPublicPath, join(publicDir, 'linked-inside-public.png')),
+  ])
+
+  const cachePath = join(projectRoot, DEFAULT_IMAGE_DIMENSIONS_CACHE)
+  const warnings: string[] = []
+  const resolver = createImageDimensionsResolver({
+    projectRoot,
+    publicDir,
+    themePublicDir: join(projectRoot, 'non-existent-theme-public'),
+    cachePath,
+    remote: false,
+    warn: msg => warnings.push(msg),
+  })
+
+  const postPath = join(postDir, 'index.md')
+  const doc = await renderMarkdownWithOptions(
+    [
+      '![Legit](/legit.png)',
+      '',
+      '![InternalSymlink](/linked-inside-public.png)',
+      '',
+      '<img alt="SiblingRelative" src="../shared/diagram.png" />',
+      '',
+      '![RootTraversal](/../../outside-canary.png)',
+      '',
+      '![EncodedTraversal](/%2e%2e/%2e%2e/outside-canary.png)',
+      '',
+      '<img alt="RelativeTraversal" src="../../../../../outside-canary.png" />',
+      '',
+      '![SymlinkEscape](/linked-canary.png)',
+      '',
+      '![SymlinkOutsidePublic](/linked-private.png)',
+    ].join('\n'),
+    { resolveDimensions: true, resolver },
+    pathToFileURL(postPath),
+  )
+
+  // Also verify direct resolver calls for project-relative traversal (without filePath)
+  assert.equal(await resolver.resolve('../outside-canary.png'), null)
+  assert.equal(await resolver.resolve('/../../outside-canary.png'), null)
+  assert.equal(await resolver.resolve('/%2e%2e/%2e%2e/outside-canary.png'), null)
+  assert.equal(await resolver.resolve('/linked-canary.png'), null)
+
+  const imgs = doc.querySelectorAll('img')
+  assert.equal(imgs.length, 8)
+
+  // Legitimate images resolve normally
+  assert.equal(imgs[0].getAttribute('width'), '5')
+  assert.equal(imgs[0].getAttribute('height'), '3')
+  assert.equal(imgs[1].getAttribute('width'), '5')
+  assert.equal(imgs[1].getAttribute('height'), '3')
+  assert.equal(imgs[2].getAttribute('width'), '11')
+  assert.equal(imgs[2].getAttribute('height'), '9')
+
+  // All traversal and symlink escape attempts omit width/height
+  for (const blockedImg of imgs.slice(3)) {
+    assert.equal(blockedImg.getAttribute('width'), undefined, `expected ${blockedImg.getAttribute('alt')} to omit width`)
+    assert.equal(blockedImg.getAttribute('height'), undefined, `expected ${blockedImg.getAttribute('alt')} to omit height`)
+  }
+
+  // Warnings logged for blocked paths
+  assert.ok(warnings.some(w => w.includes('Blocked local image path outside allowed root') && w.includes('/../../outside-canary.png')))
+  assert.ok(warnings.some(w => w.includes('Blocked local image path outside allowed root') && w.includes('/linked-canary.png')))
+  assert.ok(warnings.some(w => w.includes('Blocked local image path outside allowed root') && w.includes('../../../../../outside-canary.png')))
+  assert.ok(warnings.some(w => w.includes('Blocked local image path outside allowed root') && w.includes('../outside-canary.png')))
+
+  // Cache only contains legitimate in-root entries
+  assert.equal(await resolver.flush(), true)
+  const persisted = JSON.parse(await readFile(cachePath, 'utf8')) as Record<string, unknown>
+  const cacheKeys = Object.keys(persisted)
+  assert.ok(cacheKeys.includes('local:public/legit.png'))
+  assert.ok(cacheKeys.includes('local:public/linked-inside-public.png'))
+  assert.ok(cacheKeys.includes('local:src/content/posts/shared/diagram.png'))
+  assert.equal(cacheKeys.some(key => key.includes('outside-canary') || key.includes('linked-canary') || key.includes('linked-private') || key.startsWith('local:..')), false, `unexpected out-of-root cache keys: ${cacheKeys.join(', ')}`)
 })
