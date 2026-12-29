@@ -745,4 +745,34 @@ test.describe('Search modal keyboard focus, close focus restoration, and input l
       }
     }
   })
+
+  test('does not fetch the Pagefind JS chunk on initial page load and lazy-loads it when the modal opens', async ({ page }) => {
+    const pagefindChunkRequests: string[] = []
+    const pagefindUiRequests: string[] = []
+
+    page.on('request', (request) => {
+      const url = request.url()
+      if (/\/_astro\/pagefind\.[^/]+\.js(?:\?|$)/.test(url)) {
+        pagefindChunkRequests.push(url)
+      }
+      if (url.includes('/pagefind/pagefind-ui.js')) {
+        pagefindUiRequests.push(url)
+      }
+    })
+
+    await page.goto(`${BASE_URL}/en`, { waitUntil: 'networkidle' })
+    expect(pagefindChunkRequests, 'initial page load must not fetch _astro/pagefind.*.js').toEqual([])
+    expect(pagefindUiRequests, 'initial page load must not fetch /pagefind/pagefind-ui.js').toEqual([])
+
+    // Opening the search modal dynamically fetches the pagefind module chunk and mounts Pagefind UI
+    await page.locator('#search-button').click()
+    const modal = page.locator('#search-modal')
+    const searchInput = modal.locator('.pagefind-ui__search-input')
+    await expect(modal).toHaveAttribute('open', '')
+    await expect(searchInput).toBeVisible()
+    await expect(searchInput).toBeFocused()
+
+    expect(pagefindChunkRequests.length).toBeGreaterThanOrEqual(1)
+    expect(pagefindUiRequests.length).toBe(1)
+  })
 })

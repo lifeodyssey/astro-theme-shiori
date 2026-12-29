@@ -84,7 +84,6 @@ const closeLabel = currentUI.ariaClose
 
 <script>
 import searchModalCSS from '@/styles/search-modal.css?url'
-import { mountPagefindUI } from '@/utils/pagefind'
 import { ensureStylesheet } from '@/utils/stylesheet'
 
 let pagefindScriptPromise: Promise<void> | null = null
@@ -305,8 +304,13 @@ async function initPagefind(modal: HTMLDialogElement, token: number) {
   }
 
   const basePath = container.dataset.base || ''
+  let pagefindModule: typeof import('@/utils/pagefind')
   try {
-    await loadPagefindAssets(basePath)
+    const [, loadedModule] = await Promise.all([
+      loadPagefindAssets(basePath),
+      import('@/utils/pagefind'),
+    ])
+    pagefindModule = loadedModule
   }
   catch (error) {
     console.error('[SearchModal] Failed to load Pagefind assets:', error)
@@ -330,7 +334,7 @@ async function initPagefind(modal: HTMLDialogElement, token: number) {
 
     // Pagefind UI mounts its own input synchronously or on the next tick.
     // Adopt our localized aria-label and librarian-note placeholder.
-    const mounted = mountPagefindUI(container, {
+    const mounted = pagefindModule.mountPagefindUI(container, {
       element: '#search-container',
       placeholder,
       searchLabel,

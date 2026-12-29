@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join, posix, resolve } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -269,5 +269,69 @@ Unique dynamic collection prose.
     fragments.length,
     7,
     `Expected exactly 7 Pagefind fragments (4 detail pages + 3 localized about pages), got ${fragments.length}`,
+  )
+})
+
+async function collectStaticJsGraph(distDir: string, htmlRelPath: string): Promise<string[]> {
+  const html = parse(await readFile(join(distDir, htmlRelPath), 'utf8'))
+  const entrySrcs = html
+    .querySelectorAll('script[src]')
+    .map(script => script.getAttribute('src') ?? '')
+    .filter(src => src.includes('/_astro/') && src.endsWith('.js'))
+
+  const visited = new Set<string>()
+  const queue = entrySrcs.map(src => src.replace(/^\/+/, ''))
+
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (visited.has(current)) {
+      continue
+    }
+    const fullPath = join(distDir, current)
+    if (!existsSync(fullPath)) {
+      continue
+    }
+    visited.add(current)
+
+    const code = await readFile(fullPath, 'utf8')
+    const staticImportRe = /(?:import|export)[^;]*?from\s*["'](\.[^"']+\.js)["']|import\s*["'](\.[^"']+\.js)["']/g
+    for (const match of code.matchAll(staticImportRe)) {
+      const specifier = match[1] || match[2]
+      const resolved = posix.join(posix.dirname(current), specifier)
+      if (!visited.has(resolved)) {
+        queue.push(resolved)
+      }
+    }
+  }
+
+  return [...visited].sort()
+}
+
+test('standalone production build lazy-loads the pagefind chunk in SearchModal instead of statically importing it on initial page load', async () => {
+  const distDir = join(REPO_ROOT, 'dist')
+  const astroDir = join(distDir, '_astro')
+  const astroFiles = await readdir(astroDir)
+  const pagefindChunks = astroFiles.filter(name => /^pagefind\.[^/]+\.js$/.test(name))
+  assert.ok(pagefindChunks.length > 0, 'dist/_astro must emit a pagefind.*.js chunk')
+
+  const nonSearchPages = ['index.html', 'en.html', 'ja.html', 'about.html', 'en/about.html', 'tags.html', '404.html']
+  for (const rel of nonSearchPages) {
+    if (!existsSync(join(distDir, rel))) {
+      continue
+    }
+    const eagerJs = await collectStaticJsGraph(distDir, rel)
+    const eagerPagefind = eagerJs.filter(file => /\/pagefind\.[^/]+\.js$/.test(file))
+    assert.deepEqual(
+      eagerPagefind,
+      [],
+      `${rel} must not statically import the pagefind chunk on initial load (found: ${eagerPagefind.join(', ')})`,
+    )
+  }
+
+  // Verify standalone /search route still statically loads the pagefind chunk.
+  const searchEagerJs = await collectStaticJsGraph(distDir, 'search.html')
+  assert.ok(
+    searchEagerJs.some(file => /\/pagefind\.[^/]+\.js$/.test(file)),
+    'search.html must still load the pagefind chunk for the standalone search route',
   )
 })
