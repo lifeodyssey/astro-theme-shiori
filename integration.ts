@@ -297,16 +297,22 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
         const FEED_IMAGES_VIRTUAL_ID = 'virtual:retypeset/feed-images'
         const RESOLVED_FEED_IMAGES_VIRTUAL_ID = `\0${FEED_IMAGES_VIRTUAL_ID}`
         const postsContentDir = resolvePath(projectRoot, 'content/posts')
-        let cachedFeedImagesCode: string | null = null
-        const getFeedImagesCode = () => {
-          if (cachedFeedImagesCode === null) {
-            cachedFeedImagesCode = generateFeedImagesVirtualModule({
+        let cachedFeedImagesCodePromise: Promise<string> | null = null
+        const getFeedImagesCode = (): Promise<string> => {
+          if (cachedFeedImagesCodePromise === null) {
+            const pending = generateFeedImagesVirtualModule({
               projectRoot,
               allLocales,
               defaultLocale,
+            }).catch((error) => {
+              if (cachedFeedImagesCodePromise === pending) {
+                cachedFeedImagesCodePromise = null
+              }
+              throw error
             })
+            cachedFeedImagesCodePromise = pending
           }
-          return cachedFeedImagesCode
+          return cachedFeedImagesCodePromise
         }
 
         // Gate comment provider imports at build time so disabled providers
@@ -706,7 +712,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
                     if (!/\.(?:md|mdx|jpeg|jpg|png|gif|webp)$/i.test(filePath)) {
                       return
                     }
-                    cachedFeedImagesCode = null
+                    cachedFeedImagesCodePromise = null
                     const mod = server.moduleGraph?.getModuleById(RESOLVED_FEED_IMAGES_VIRTUAL_ID)
                     if (mod) {
                       server.moduleGraph.invalidateModule(mod)

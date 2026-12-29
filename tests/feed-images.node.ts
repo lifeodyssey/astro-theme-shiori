@@ -12,6 +12,7 @@ import { promisify } from 'node:util'
 import retypeset from '../integration.ts'
 import {
   collectReferencedFeedImages,
+  extractRelativeImageSources,
   generateFeedImagesVirtualModule,
 } from '../src/utils/feed-images.ts'
 
@@ -53,14 +54,14 @@ test('collectReferencedFeedImages returns empty manifest when posts only use ext
     ].join('\n'),
   )
 
-  const entries = collectReferencedFeedImages({
+  const entries = await collectReferencedFeedImages({
     projectRoot: root,
     allLocales: ['zh', 'en', 'ja'],
     defaultLocale: 'zh',
   })
   assert.deepEqual(entries, [])
 
-  const code = generateFeedImagesVirtualModule({
+  const code = await generateFeedImagesVirtualModule({
     projectRoot: root,
     allLocales: ['zh', 'en', 'ja'],
     defaultLocale: 'zh',
@@ -146,7 +147,7 @@ test('collectReferencedFeedImages respects draft filtering, top-25 per-locale li
     '---\ntitle: Bilingual EN Base\npublished: 2025-02-01\n---\n![](./en-only.gif)\n',
   )
 
-  const entries = collectReferencedFeedImages({
+  const entries = await collectReferencedFeedImages({
     projectRoot: root,
     allLocales: ['zh', 'en', 'ja'],
     defaultLocale: 'zh',
@@ -187,12 +188,131 @@ test('collectReferencedFeedImages blocks path traversal and symlinks escaping co
     ].join('\n'),
   )
 
-  const entries = collectReferencedFeedImages({
+  const entries = await collectReferencedFeedImages({
     projectRoot: root,
     allLocales: ['zh', 'en', 'ja'],
     defaultLocale: 'zh',
   })
   assert.deepEqual(entries, [])
+})
+
+test('collectReferencedFeedImages takes fast path when content/posts/ has no supported images', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-no-images-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  await mkdir(join(root, 'content/posts'), { recursive: true })
+  await writeFile(join(root, 'content/posts/vector.svg'), '<svg></svg>')
+  await writeFile(
+    join(root, 'content/posts/post.md'),
+    [
+      '---',
+      'title: No Local Raster Images',
+      'published: 2026-06-01',
+      '---',
+      '![missing](./missing.png)',
+      '![svg](./vector.svg)',
+    ].join('\n'),
+  )
+
+  const entries = await collectReferencedFeedImages({
+    projectRoot: root,
+    allLocales: ['zh', 'en', 'ja'],
+    defaultLocale: 'zh',
+  })
+  assert.deepEqual(entries, [])
+})
+
+test('collectReferencedFeedImages discovers symlinked images and symlinked directories inside content/posts/', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-symlinks-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  await mkdir(join(root, 'content/posts/.hidden-assets'), { recursive: true })
+  await writeFile(join(root, 'content/posts/.hidden-assets/file-target.png'), TINY_PNG_RED)
+  await writeFile(join(root, 'content/posts/.hidden-assets/dir-target.webp'), TINY_PNG_GREEN)
+
+  // Only symlinks are visible (targets live under a dot-directory skipped by the walker)
+  await symlink(
+    join(root, 'content/posts/.hidden-assets/file-target.png'),
+    join(root, 'content/posts/linked-file.png'),
+  )
+  await symlink(
+    join(root, 'content/posts/.hidden-assets'),
+    join(root, 'content/posts/linked-dir'),
+  )
+
+  await writeFile(
+    join(root, 'content/posts/symlinked.md'),
+    [
+      '---',
+      'title: Symlinked Assets',
+      'published: 2026-06-10',
+      '---',
+      '![linked file](./linked-file.png)',
+      '![linked dir](./linked-dir/dir-target.webp)',
+    ].join('\n'),
+  )
+
+  const entries = await collectReferencedFeedImages({
+    projectRoot: root,
+    allLocales: ['zh', 'en', 'ja'],
+    defaultLocale: 'zh',
+  })
+  assert.deepEqual(
+    entries.map(e => e.key),
+    [
+      '/content/posts/linked-dir/dir-target.webp',
+      '/content/posts/linked-file.png',
+    ],
+  )
+})
+
+test('extractRelativeImageSources pre-filter preserves reference-style Markdown and case-insensitive HTML img while skipping non-matching posts', async (t) => {
+  assert.deepEqual(
+    extractRelativeImageSources('Run `./scripts/build.sh` or check `_images/readme.txt` without any image syntax.'),
+    [],
+  )
+  assert.deepEqual(
+    extractRelativeImageSources('![remote](https://example.com/a.png)\n<img src="/static/logo.png" alt="logo">'),
+    [],
+  )
+  assert.deepEqual(
+    extractRelativeImageSources('![ref-alt][diagram]\n\n[diagram]: ./ref-diagram.png\n<IMG SRC="_images/upper.webp" />'),
+    ['./ref-diagram.png', '_images/upper.webp'],
+  )
+
+  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-prefilter-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+
+  await mkdir(join(root, 'content/posts/_images'), { recursive: true })
+  await writeFile(join(root, 'content/posts/ref-diagram.png'), TINY_PNG_RED)
+  await writeFile(join(root, 'content/posts/_images/upper.webp'), TINY_PNG_GREEN)
+  await writeFile(
+    join(root, 'content/posts/prefilter.md'),
+    [
+      '---',
+      'title: Pre-filter Edge Cases',
+      'published: 2026-06-15',
+      '---',
+      'Reference image: ![Architecture][arch]',
+      '',
+      '<IMG SRC="_images/upper.webp" alt="upper" />',
+      '',
+      '[arch]: ./ref-diagram.png',
+    ].join('\n'),
+  )
+
+  const entries = await collectReferencedFeedImages({
+    projectRoot: root,
+    allLocales: ['zh', 'en', 'ja'],
+    defaultLocale: 'zh',
+  })
+  assert.deepEqual(
+    entries.map(e => e.key),
+    [
+      '/content/posts/_images/upper.webp',
+      '/content/posts/ref-diagram.png',
+    ],
+  )
 })
 
 test('integration plugin resolves virtual:retypeset/feed-images and invalidates on dev edits', async (t) => {
@@ -225,7 +345,7 @@ test('integration plugin resolves virtual:retypeset/feed-images and invalidates 
   const plugins = (update?.vite?.plugins ?? []) as Array<{
     name?: string
     resolveId?: (id: string) => string | null
-    load?: (id: string) => string | null
+    load?: (id: string) => string | Promise<string | null> | null
     configureServer?: (server: unknown) => void
   }>
   const plugin = plugins.find(p => p?.name === 'retypeset-config-loader')
@@ -234,8 +354,11 @@ test('integration plugin resolves virtual:retypeset/feed-images and invalidates 
   const resolvedId = plugin.resolveId('virtual:retypeset/feed-images')
   assert.equal(resolvedId, '\0virtual:retypeset/feed-images')
 
-  // Initial load: no local images referenced
-  const initialCode = plugin.load(resolvedId!) ?? ''
+  // Initial load: concurrent loads deduplicate and share the same promise
+  const firstLoadPromise = plugin.load(resolvedId!)
+  const secondLoadPromise = plugin.load(resolvedId!)
+  assert.equal(firstLoadPromise, secondLoadPromise)
+  const initialCode = (await firstLoadPromise) ?? ''
   assert.ok(initialCode.includes('export const feedImages = {}'))
 
   // Simulate Vite dev server watcher
@@ -274,7 +397,32 @@ test('integration plugin resolves virtual:retypeset/feed-images and invalidates 
   assert.equal(invalidated.length, 1)
   assert.equal(invalidated[0], fakeModule)
 
-  const updatedCode = plugin.load(resolvedId!) ?? ''
+  // Start an in-flight load, then invalidate immediately before it settles
+  const inflightLoad = plugin.load(resolvedId!)
+  await writeFile(
+    postFile,
+    '---\ntitle: Dev Post\npublished: 2026-06-01\n---\nImage removed.\n',
+  )
+  for (const cb of listeners.get('change') ?? []) {
+    cb(postFile)
+  }
+  assert.equal(invalidated.length, 2)
+
+  const postInvalidationLoad = plugin.load(resolvedId!)
+  assert.notEqual(inflightLoad, postInvalidationLoad)
+  await inflightLoad
+  const afterRemovalCode = (await postInvalidationLoad) ?? ''
+  assert.ok(afterRemovalCode.includes('export const feedImages = {}'))
+
+  // Re-add the image and verify the updated manifest is emitted
+  await writeFile(
+    postFile,
+    '---\ntitle: Dev Post\npublished: 2026-06-01\n---\n![diagram](./diagram.png)\n',
+  )
+  for (const cb of listeners.get('change') ?? []) {
+    cb(postFile)
+  }
+  const updatedCode = (await plugin.load(resolvedId!)) ?? ''
   assert.ok(updatedCode.includes('"/content/posts/diagram.png"'))
   assert.ok(updatedCode.includes(JSON.stringify(resolve(root, 'content/posts/diagram.png').replace(/\\/g, '/'))))
 })
