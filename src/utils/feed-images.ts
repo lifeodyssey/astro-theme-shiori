@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, relative, resolve as resolvePath } from 'node:path'
 import MarkdownIt from 'markdown-it'
 import { parse } from 'node-html-parser'
@@ -7,6 +7,9 @@ import yaml from 'yaml'
 export const FEED_POST_LIMIT = 25
 
 const SUPPORTED_IMAGE_EXT_RE = /\.(?:jpeg|jpg|png|gif|webp)$/i
+const MARKDOWN_EXT_RE = /\.(?:md|mdx)$/i
+const HTML_IMG_MARKER_RE = /<img/i
+const FS_CONCURRENCY = 16
 
 const markdownParser = new MarkdownIt({ html: true })
 
@@ -112,14 +115,44 @@ function buildByLang(
   return byLang
 }
 
-function listMarkdownFiles(rootDir: string): string[] {
-  const results: string[] = []
-  const visitedDirs = new Set<string>()
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) {
+    return []
+  }
 
-  const walk = (currentDir: string) => {
+  const results = Array.from<R>({ length: items.length })
+  let nextIndex = 0
+  const workerCount = Math.min(concurrency, items.length)
+
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < items.length) {
+        const currentIndex = nextIndex
+        nextIndex += 1
+        results[currentIndex] = await worker(items[currentIndex], currentIndex)
+      }
+    }),
+  )
+
+  return results
+}
+
+async function scanPostsDirectory(
+  rootDir: string,
+): Promise<{ markdownFiles: string[], hasSupportedImages: boolean }> {
+  const markdownFiles: string[] = []
+  let hasSupportedImages = false
+  const visitedDirs = new Set<string>()
+  const queue: string[] = [rootDir]
+
+  const visitDir = async (currentDir: string) => {
     let realDir: string
     try {
-      realDir = realpathSync(currentDir)
+      realDir = await realpath(currentDir)
     }
     catch {
       return
@@ -131,7 +164,7 @@ function listMarkdownFiles(rootDir: string): string[] {
 
     let entries
     try {
-      entries = readdirSync(currentDir, { withFileTypes: true })
+      entries = await readdir(currentDir, { withFileTypes: true })
     }
     catch {
       return
@@ -146,7 +179,7 @@ function listMarkdownFiles(rootDir: string): string[] {
       let isFile = entry.isFile()
       if (entry.isSymbolicLink()) {
         try {
-          const stats = statSync(fullPath)
+          const stats = await stat(fullPath)
           isDir = stats.isDirectory()
           isFile = stats.isFile()
         }
@@ -155,16 +188,26 @@ function listMarkdownFiles(rootDir: string): string[] {
         }
       }
       if (isDir) {
-        walk(fullPath)
+        queue.push(fullPath)
       }
-      else if (isFile && /\.(?:md|mdx)$/i.test(entry.name)) {
-        results.push(relative(rootDir, fullPath))
+      else if (isFile) {
+        if (MARKDOWN_EXT_RE.test(entry.name)) {
+          markdownFiles.push(relative(rootDir, fullPath))
+        }
+        else if (SUPPORTED_IMAGE_EXT_RE.test(entry.name)) {
+          hasSupportedImages = true
+        }
       }
     }
   }
 
-  walk(rootDir)
-  return results
+  while (queue.length > 0) {
+    const batch = queue.splice(0, FS_CONCURRENCY)
+    await Promise.all(batch.map(visitDir))
+  }
+
+  markdownFiles.sort()
+  return { markdownFiles, hasSupportedImages }
 }
 
 function isInsideDir(baseDir: string, targetPath: string): boolean {
@@ -172,7 +215,21 @@ function isInsideDir(baseDir: string, targetPath: string): boolean {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
 
-function extractRelativeImageSources(markdownBody: string): string[] {
+function hasPotentialRelativeImage(markdownBody: string): boolean {
+  const hasImageMarker = markdownBody.includes('![') || HTML_IMG_MARKER_RE.test(markdownBody)
+  if (!hasImageMarker) {
+    return false
+  }
+  return markdownBody.includes('./')
+    || markdownBody.includes('../')
+    || markdownBody.includes('_images/')
+}
+
+export function extractRelativeImageSources(markdownBody: string): string[] {
+  if (!hasPotentialRelativeImage(markdownBody)) {
+    return []
+  }
+
   const withoutComments = markdownBody.replace(/<!--[\s\S]*?-->/g, '')
   const html = markdownParser.render(withoutComments)
   const doc = parse(html)
@@ -191,11 +248,11 @@ function extractRelativeImageSources(markdownBody: string): string[] {
   return sources
 }
 
-function resolveReferencedImage(
+async function resolveReferencedImage(
   src: string,
   postsDir: string,
   postsRealDir: string,
-): FeedImageManifestEntry | null {
+): Promise<FeedImageManifestEntry | null> {
   const prefixRemoved = src.replace(/^(?:\.\.\/)+|^\.\//, '')
   const cleanRel = prefixRemoved.split(/[?#]/, 1)[0] ?? ''
   if (!cleanRel) {
@@ -224,11 +281,11 @@ function resolveReferencedImage(
 
     let realFile: string
     try {
-      const stats = statSync(resolvedPath)
+      const stats = await stat(resolvedPath)
       if (!stats.isFile()) {
         continue
       }
-      realFile = realpathSync(resolvedPath)
+      realFile = await realpath(resolvedPath)
     }
     catch {
       continue
@@ -253,9 +310,9 @@ function resolveReferencedImage(
  * (matching `src/utils/content.ts` and `src/utils/feed.ts`) and collect unique
  * local image files referenced by those posts.
  */
-export function collectReferencedFeedImages(
+export async function collectReferencedFeedImages(
   options: CollectFeedImagesOptions,
-): FeedImageManifestEntry[] {
+): Promise<FeedImageManifestEntry[]> {
   const {
     projectRoot,
     allLocales,
@@ -266,61 +323,69 @@ export function collectReferencedFeedImages(
   const postsDir = resolvePath(projectRoot, 'content/posts')
   let postsRealDir: string
   try {
-    postsRealDir = realpathSync(postsDir)
+    postsRealDir = await realpath(postsDir)
   }
   catch {
     return []
   }
 
-  const files = listMarkdownFiles(postsDir)
-  if (files.length === 0) {
+  const { markdownFiles, hasSupportedImages } = await scanPostsDirectory(postsDir)
+  if (markdownFiles.length === 0 || !hasSupportedImages) {
     return []
   }
 
   const fallbackNow = Date.now()
+  const parsedEntries = await mapWithConcurrency(
+    markdownFiles,
+    FS_CONCURRENCY,
+    async (file): Promise<PostEntry | null> => {
+      const absPath = resolvePath(postsDir, file)
+      let raw: string
+      try {
+        raw = await readFile(absPath, 'utf8')
+      }
+      catch {
+        return null
+      }
+
+      const { frontmatter, body } = splitFrontmatter(raw)
+      let data: Record<string, unknown> = {}
+      try {
+        data = (yaml.parse(frontmatter) ?? {}) as Record<string, unknown>
+      }
+      catch {
+        return null
+      }
+
+      // Mirror content.config.ts draft transform: explicit draft or missing title.
+      if (data.draft === true || !data.title) {
+        return null
+      }
+
+      const relPath = relative(postsDir, absPath).replace(/\\/g, '/')
+      const id = relPath.replace(MARKDOWN_EXT_RE, '')
+      const baseId = getBaseId(id, allLocales)
+      const lang = typeof data.lang === 'string' ? data.lang : ''
+      const publishedMs = toTimestampMs(data.published ?? data.date) ?? fallbackNow
+
+      return {
+        baseId,
+        lang,
+        publishedMs,
+        body,
+        absPath,
+      }
+    },
+  )
+
   const groups = new Map<string, PostEntry[]>()
-
-  for (const file of files) {
-    const absPath = resolvePath(postsDir, file)
-    let raw: string
-    try {
-      raw = readFileSync(absPath, 'utf8')
-    }
-    catch {
+  for (const entry of parsedEntries) {
+    if (!entry) {
       continue
     }
-
-    const { frontmatter, body } = splitFrontmatter(raw)
-    let data: Record<string, unknown> = {}
-    try {
-      data = (yaml.parse(frontmatter) ?? {}) as Record<string, unknown>
-    }
-    catch {
-      continue
-    }
-
-    // Mirror content.config.ts draft transform: explicit draft or missing title.
-    if (data.draft === true || !data.title) {
-      continue
-    }
-
-    const relPath = relative(postsDir, absPath).replace(/\\/g, '/')
-    const id = relPath.replace(/\.(?:md|mdx)$/i, '')
-    const baseId = getBaseId(id, allLocales)
-    const lang = typeof data.lang === 'string' ? data.lang : ''
-    const publishedMs = toTimestampMs(data.published ?? data.date) ?? fallbackNow
-
-    const entry: PostEntry = {
-      baseId,
-      lang,
-      publishedMs,
-      body,
-      absPath,
-    }
-
-    const bucket = groups.get(baseId) ?? []
+    const bucket = groups.get(entry.baseId) ?? []
     bucket.push(entry)
-    groups.set(baseId, bucket)
+    groups.set(entry.baseId, bucket)
   }
 
   const postsByLocale = new Map<string, PostEntry[]>()
@@ -347,13 +412,23 @@ export function collectReferencedFeedImages(
     }
   }
 
-  const manifest = new Map<string, FeedImageManifestEntry>()
+  const uniqueSources = new Set<string>()
   for (const post of recentPostFiles.values()) {
     for (const src of extractRelativeImageSources(post.body)) {
-      const resolved = resolveReferencedImage(src, postsDir, postsRealDir)
-      if (resolved && !manifest.has(resolved.key)) {
-        manifest.set(resolved.key, resolved)
-      }
+      uniqueSources.add(src)
+    }
+  }
+
+  const resolvedEntries = await mapWithConcurrency(
+    [...uniqueSources],
+    FS_CONCURRENCY,
+    src => resolveReferencedImage(src, postsDir, postsRealDir),
+  )
+
+  const manifest = new Map<string, FeedImageManifestEntry>()
+  for (const resolved of resolvedEntries) {
+    if (resolved && !manifest.has(resolved.key)) {
+      manifest.set(resolved.key, resolved)
     }
   }
 
@@ -363,10 +438,10 @@ export function collectReferencedFeedImages(
 /**
  * Generate the virtual module source code for `virtual:retypeset/feed-images`.
  */
-export function generateFeedImagesVirtualModule(
+export async function generateFeedImagesVirtualModule(
   options: CollectFeedImagesOptions,
-): string {
-  const entries = collectReferencedFeedImages(options)
+): Promise<string> {
+  const entries = await collectReferencedFeedImages(options)
   if (entries.length === 0) {
     return `// Auto-generated by retypeset-odyssey integration. Do not edit.
 export const feedImages = {}
