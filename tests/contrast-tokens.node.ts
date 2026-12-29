@@ -12,6 +12,7 @@ const SCAN_EXTENSIONS = new Set(['.astro', '.css', '.ts', '.tsx', '.mjs'])
 const FOREGROUND_ALPHA_RE = /(?<![a-zA-Z0-9-])(?:c|text)-(secondary|primary)\/(\d+(?:\.\d+)?)(?![\w-])/g
 const BORDER_ALPHA_UTILITY_RE = /(?<![a-zA-Z0-9-])border-(?:[trblxy]-)?(secondary|primary)\/(\d+(?:\.\d+)?)(?![\w-])/g
 const BORDER_OKLCH_ALPHA_RE = /oklch\(\s*var\(--un-preset-theme-colors-(secondary|primary)\)\s*\/\s*([\d.]+%?)\s*\)/g
+const BORDER_COLOR_MIX_ALPHA_RE = /color-mix\(\s*in\s+oklch\s*,\s*var\(--(ask-fg|ask-fg-secondary|un-preset-theme-colors-(?:primary|secondary))\)\s+([\d.]+)%\s*,\s*transparent\s*\)/g
 
 type Srgb = [number, number, number]
 
@@ -65,6 +66,72 @@ function parseOklch(value: string): { l: number, c: number, h: number, alpha: nu
     ? (match[4].endsWith('%') ? Number.parseFloat(match[4]) / 100 : Number.parseFloat(match[4]))
     : 1
   return { l, c, h, alpha }
+}
+
+function mixOklch(
+  c1: { l: number, c: number, h: number },
+  weight1: number,
+  c2: { l: number, c: number, h: number },
+): Srgb {
+  const weight2 = 1 - weight1
+  const l = c1.l * weight1 + c2.l * weight2
+  const c = c1.c * weight1 + c2.c * weight2
+  let h = c1.h
+  if (c1.c === 0 && c2.c > 0) {
+    h = c2.h
+  }
+  else if (c1.c > 0 && c2.c > 0 && c1.h !== c2.h) {
+    let diff = c2.h - c1.h
+    if (diff > 180) {
+      diff -= 360
+    }
+    else if (diff < -180) {
+      diff += 360
+    }
+    h = (c1.h + diff * weight2 + 360) % 360
+  }
+  return oklchToSrgb(l, c, h)
+}
+
+function resolveAskSurfaceFromCss(
+  askAiCss: string,
+  selector: string,
+  modeColors: { primary: string, background: string },
+): Srgb {
+  const block = extractCssRuleBlock(askAiCss, selector)
+  const declMatch = block.match(/--ask-surface:\s*color-mix\(([^;]+)\)\s*;/)
+  assert.ok(declMatch, `Could not locate --ask-surface color-mix() in ${selector} of src/styles/ask-ai.css`)
+
+  const parts = declMatch[1].split(',').map(part => part.trim())
+  assert.equal(parts.length, 3, `Expected 3 arguments in --ask-surface color-mix(), got: ${declMatch[1]}`)
+  assert.equal(parts[0], 'in oklch', `Expected 'in oklch' in --ask-surface color-mix(), got: ${parts[0]}`)
+
+  const leftMatch = parts[1].match(/^(\S(?:.*\S)?)\s+([\d.]+)%$/)
+  assert.ok(leftMatch, `Could not parse weighted color in --ask-surface: ${parts[1]}`)
+
+  const primary = parseOklch(modeColors.primary)
+  const background = parseOklch(modeColors.background)
+  const resolveOperand = (expr: string): { l: number, c: number, h: number } => {
+    const trimmed = expr.trim()
+    if (trimmed === 'var(--ask-bg)') {
+      return background
+    }
+    if (trimmed === 'var(--ask-fg)') {
+      return primary
+    }
+    if (trimmed === 'white') {
+      return { l: 1, c: 0, h: background.h }
+    }
+    if (trimmed === 'black') {
+      return { l: 0, c: 0, h: background.h }
+    }
+    return parseOklch(trimmed)
+  }
+
+  const left = resolveOperand(leftMatch[1])
+  const weight = Number.parseFloat(leftMatch[2]) / 100
+  const right = resolveOperand(parts[2])
+  return mixOklch(left, weight, right)
 }
 
 function oklchToSrgb(lVal: number, cVal: number, hDeg: number): Srgb {
@@ -280,6 +347,15 @@ function findLowContrastInputBorderUtilities(
       const token = match[1] as 'primary' | 'secondary'
       const rawAlpha = match[2]
       const alpha = rawAlpha.endsWith('%') ? Number.parseFloat(rawAlpha) / 100 : Number.parseFloat(rawAlpha)
+      checkAlpha(block.path, block.selector, match[0], token, alpha)
+    }
+
+    for (const match of block.body.matchAll(BORDER_COLOR_MIX_ALPHA_RE)) {
+      const rawVar = match[1]
+      const token: 'primary' | 'secondary' = rawVar === 'ask-fg-secondary' || rawVar === 'un-preset-theme-colors-secondary'
+        ? 'secondary'
+        : 'primary'
+      const alpha = Number.parseFloat(match[2]) / 100
       checkAlpha(block.path, block.selector, match[0], token, alpha)
     }
   }
@@ -606,10 +682,11 @@ test('Mermaid semantic classes in extension.css meet WCAG 2.2 SC 1.4.3 and SC 1.
 })
 
 test('shared --input-border token, uno-input-border shortcut, and form control borders meet WCAG 2.2 SC 1.4.11 (>= 3:1)', () => {
-  const { palette } = loadDefaultPalette()
+  const { raw: defaultConfig, palette } = loadDefaultPalette()
   const globalCss = readFileSync(resolve(ROOT, 'src/styles/global.css'), 'utf8')
   const unoSource = readFileSync(resolve(ROOT, 'uno.config.ts'), 'utf8')
   const searchAstro = readFileSync(resolve(ROOT, 'src/pages/[...lang]/search.astro'), 'utf8')
+  const askAiCss = readFileSync(resolve(ROOT, 'src/styles/ask-ai.css'), 'utf8')
   const twikooCss = readFileSync(resolve(ROOT, 'src/styles/comment-twikoo.css'), 'utf8')
   const walineCss = readFileSync(resolve(ROOT, 'src/styles/comment-waline.css'), 'utf8')
 
@@ -625,6 +702,14 @@ test('shared --input-border token, uno-input-border shortcut, and form control b
   assert.ok(lightMutedRatio >= 3, `Light --input-border contrast ${lightMutedRatio.toFixed(2)}:1 is below 3:1`)
   assert.ok(darkMutedRatio >= 3, `Dark --input-border contrast ${darkMutedRatio.toFixed(2)}:1 is below 3:1`)
 
+  // Verify --input-border against both --ask-bg and the tinted --ask-surface in light and dark modes.
+  const lightAskSurface = resolveAskSurfaceFromCss(askAiCss, '.ask-ai-root', defaultConfig.color.light)
+  const darkAskSurface = resolveAskSurfaceFromCss(askAiCss, 'html.dark .ask-ai-root', defaultConfig.color.dark)
+  const lightAskSurfaceRatio = contrastRatio(palette.light.muted, lightAskSurface)
+  const darkAskSurfaceRatio = contrastRatio(palette.dark.muted, darkAskSurface)
+  assert.ok(lightAskSurfaceRatio >= 3, `Light --input-border vs --ask-surface contrast ${lightAskSurfaceRatio.toFixed(2)}:1 is below 3:1`)
+  assert.ok(darkAskSurfaceRatio >= 3, `Dark --input-border vs --ask-surface contrast ${darkAskSurfaceRatio.toFixed(2)}:1 is below 3:1`)
+
   // 2. uno-input-border shortcut uses solid border with full-opacity muted token.
   const shortcutMatch = unoSource.match(/'uno-input-border':\s*'([^']+)'/)
   assert.ok(shortcutMatch, 'Missing uno-input-border shortcut in uno.config.ts')
@@ -633,7 +718,7 @@ test('shared --input-border token, uno-input-border shortcut, and form control b
   assert.ok(shortcutTokens.has('border-solid'), 'uno-input-border must include border-solid')
   assert.ok(shortcutTokens.has('border-muted'), 'uno-input-border must include border-muted')
 
-  // 3. Search page consumes --input-border for --pagefind-ui-border.
+  // 3. Search page and Ask AI input consume --input-border.
   const searchBlock = extractCssRuleBlock(searchAstro, '.search-container .pagefind-ui')
   assert.match(
     searchBlock,
@@ -641,9 +726,19 @@ test('shared --input-border token, uno-input-border shortcut, and form control b
     'search.astro must set --pagefind-ui-border to var(--input-border)',
   )
 
+  const askAiInputBlock = extractCssRuleBlock(askAiCss, '.ask-ai-input')
+  assert.match(
+    askAiInputBlock,
+    /border(?:-color)?:[^;]*var\(--input-border\)\s*;/,
+    'src/styles/ask-ai.css (.ask-ai-input) must consume var(--input-border)',
+  )
+
   // 4. Twikoo and Waline form controls consume uno-input-border or border-muted.
-  const formControlBlocks = [
+  const cssVarFormControlBlocks = [
     { path: 'src/pages/[...lang]/search.astro', selector: '.search-container .pagefind-ui', body: searchBlock },
+    { path: 'src/styles/ask-ai.css', selector: '.ask-ai-input', body: askAiInputBlock },
+  ]
+  const unoFormControlBlocks = [
     { path: 'src/styles/comment-twikoo.css', selector: '#twikoo .tk-meta-input', body: extractCssRuleBlock(twikooCss, '#twikoo .tk-meta-input') },
     { path: 'src/styles/comment-twikoo.css', selector: '#twikoo .el-textarea__inner', body: extractCssRuleBlock(twikooCss, '#twikoo .el-textarea__inner') },
     { path: 'src/styles/comment-twikoo.css', selector: '#twikoo .tk-cancel,\n#twikoo .tk-preview', body: extractCssRuleBlock(twikooCss, '#twikoo .tk-cancel,\n#twikoo .tk-preview') },
@@ -652,7 +747,7 @@ test('shared --input-border token, uno-input-border shortcut, and form control b
     { path: 'src/styles/comment-waline.css', selector: '#waline .wl-gif-popup input', body: extractCssRuleBlock(walineCss, '#waline .wl-gif-popup input') },
   ]
 
-  for (const block of formControlBlocks.slice(1)) {
+  for (const block of unoFormControlBlocks) {
     assert.match(
       block.body,
       /\b(?:uno-input-border|border-muted)\b/,
@@ -660,7 +755,8 @@ test('shared --input-border token, uno-input-border shortcut, and form control b
     )
   }
 
-  // 5. No sub-3:1 alpha border utilities or oklch alpha expressions remain on form controls.
+  // 5. No sub-3:1 alpha border utilities, oklch alpha, or color-mix() alpha expressions remain on form controls.
+  const formControlBlocks = [...cssVarFormControlBlocks, ...unoFormControlBlocks]
   const violations = findLowContrastInputBorderUtilities(formControlBlocks, palette)
   assert.deepEqual(
     violations,
@@ -690,6 +786,11 @@ test('input border contrast guard flags sub-3:1 border alpha regressions on form
       body: '--at-apply: \'border-b border-primary/25 border-solid\';',
     },
     {
+      path: 'src/styles/ask-ai.css',
+      selector: '.ask-ai-input',
+      body: 'border: 1px solid color-mix(in oklch, var(--ask-fg) 24%, transparent);',
+    },
+    {
       path: 'src/styles/comment-twikoo.css',
       selector: '#twikoo .tk-cancel',
       body: '--at-apply: \'uno-input-border hover:border-secondary active:border-primary\';',
@@ -697,11 +798,13 @@ test('input border contrast guard flags sub-3:1 border alpha regressions on form
   ]
 
   const violations = findLowContrastInputBorderUtilities(fixtures, palette)
-  assert.equal(violations.length, 3)
+  assert.equal(violations.length, 4)
   assert.equal(violations[0].tokenExpression, 'oklch(var(--un-preset-theme-colors-secondary) / 0.25)')
   assert.ok(violations[0].lightRatio < 3 && violations[0].darkRatio < 3)
   assert.equal(violations[1].tokenExpression, 'border-secondary/25')
   assert.ok(violations[1].lightRatio < 3 && violations[1].darkRatio < 3)
   assert.equal(violations[2].tokenExpression, 'border-primary/25')
   assert.ok(violations[2].lightRatio < 3 && violations[2].darkRatio < 3)
+  assert.equal(violations[3].tokenExpression, 'color-mix(in oklch, var(--ask-fg) 24%, transparent)')
+  assert.ok(violations[3].lightRatio < 3 && violations[3].darkRatio < 3)
 })
