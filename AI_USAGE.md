@@ -172,7 +172,7 @@ post share the same `slug`.
 | `abbrlink` | `[a-zA-Z0-9-]*` | `''` | Hexo legacy permalink |
 | `copyright` | boolean | `true` | |
 | `mathjax` | boolean | `false` | |
-| `password` | string | — | |
+| `password` | string | — | **non-empty value fails closed as an unpublished draft** (not published publicly) |
 
 Unknown frontmatter keys pass through (Hexo migration tolerance), but do not
 rely on them rendering.

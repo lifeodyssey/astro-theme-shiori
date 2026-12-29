@@ -45,6 +45,16 @@ function getFrontmatter(content: string): string {
   return match?.[1] ?? ''
 }
 
+function hasPassword(value: unknown): boolean {
+  if (typeof value === 'string') {
+    return value.trim().length > 0
+  }
+  if (typeof value === 'number') {
+    return !Number.isNaN(value)
+  }
+  return false
+}
+
 function slugifyPathSegment(input: string): string {
   return input
     .normalize('NFKC')
@@ -225,8 +235,8 @@ export function buildLastmodMap(options: BuildLastmodMapOptions): Map<string, st
         continue
       }
 
-      // Mirror content.config.ts's draft transform: no title -> draft.
-      if (data.draft === true || !data.title) {
+      // Mirror content.config.ts's draft transform: no title or non-empty password -> draft.
+      if (data.draft === true || !data.title || hasPassword(data.password)) {
         continue
       }
 

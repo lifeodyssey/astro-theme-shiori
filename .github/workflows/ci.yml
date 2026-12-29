@@ -99,6 +99,9 @@ jobs:
       - name: Test UnoCSS variant-group transformer sourcemap skipping
         run: pnpm test:variant-group
 
+      - name: Test password-marked entries fail closed as drafts
+        run: pnpm test:password-draft
+
       - name: Cache Open Graph images
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:

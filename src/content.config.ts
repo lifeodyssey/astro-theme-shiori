@@ -4,6 +4,10 @@ import { z } from 'astro/zod'
 import { discoverCollections } from '../discover-collections'
 import { allLocales, themeConfig } from '@/config'
 
+function hasPassword(password: unknown): boolean {
+  return typeof password === 'string' && password.trim().length > 0
+}
+
 const posts = defineCollection({
   loader: glob({
     pattern: '**/*.{md,mdx}',
@@ -77,8 +81,8 @@ const posts = defineCollection({
   }).passthrough().transform((data) => {
     // Map Hexo 'date' to 'published' if 'published' is not set
     const published = data.published || data.date || new Date();
-    // Mark posts without title as draft
-    const draft = data.draft || !data.title;
+    // Mark posts without title or with a non-empty password as draft
+    const draft = data.draft || !data.title || hasPassword(data.password);
     return { ...data, published, draft };
   }),
 })
@@ -131,10 +135,14 @@ const notes = defineCollection({
         { message: 'Slug can only contain letters, numbers and hyphens' },
       ),
     ),
+    password: z.preprocess(
+      val => val === null ? undefined : val,
+      z.string().optional(),
+    ),
     // Allow passthrough of unknown fields
   }).passthrough().transform((data) => {
     const published = data.published || data.date || new Date()
-    const draft = data.draft || !data.title
+    const draft = data.draft || !data.title || hasPassword(data.password)
     return { ...data, published, draft }
   }),
 })
@@ -203,7 +211,7 @@ const journals = defineCollection({
     // Allow passthrough of unknown fields
   }).passthrough().transform((data) => {
     const published = data.published || data.date || new Date()
-    const draft = data.draft || !data.title
+    const draft = data.draft || !data.title || hasPassword(data.password)
     return { ...data, published, draft }
   }),
 })
