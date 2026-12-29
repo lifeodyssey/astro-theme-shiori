@@ -30,6 +30,11 @@ import {
   stripMarkdownAndHtml,
   validateSafeHttpUrl,
 } from '../src/utils/ai-search.ts'
+import {
+  citationIndexMapsEqual,
+  createIncrementalAnswerRenderer,
+  renderAnswerParagraphs,
+} from '../src/utils/ask-ai-client.ts'
 import { formatLlmsMcpResourceLine } from '../src/utils/llms-helpers.ts'
 
 const execFile = promisify(execFileCallback)
@@ -638,4 +643,153 @@ test('build with mcpInLlmsTxt, askAi.enabled, and filterGaCrawler preserves CSP 
   assert.equal(humanBrowser.hasDataLayer, true, 'Normal browser must initialize GA4')
   assert.equal(humanBrowser.dataLayerCount, 3, 'Normal browser must queue js, config, and page_view')
   assert.equal(humanBrowser.listenerCount, 1, 'Normal browser must register astro:page-load listener')
+})
+
+test('AskAi incremental paragraph renderer freezes completed paragraphs, skips per-chip listeners, and handles late citation map updates', () => {
+  const createdByTag = new Map<string, number>()
+  let chipListenerCount = 0
+
+  interface MockNode {
+    tag: string
+    children: MockNode[]
+    dataset: Record<string, string>
+    className: string
+    type: string
+    attrs: Record<string, string>
+    text?: string
+    ownerDocument: unknown
+    parentNode: MockNode | null
+    textContent: string
+    appendChild: (child: MockNode) => MockNode
+    remove: () => void
+    setAttribute: (k: string, v: string) => void
+    addEventListener: () => void
+  }
+
+  const mockDoc: {
+    createElement: (tag: string) => MockNode
+    createTextNode: (text: string) => MockNode
+  } = {
+    createElement: tag => createMockNode(tag),
+    createTextNode: (text: string) => ({
+      tag: '#text',
+      text,
+      children: [],
+      dataset: {},
+      className: '',
+      type: '',
+      attrs: {},
+      ownerDocument: null,
+      parentNode: null,
+      textContent: text,
+      appendChild(c: MockNode) { return c },
+      remove() {},
+      setAttribute() {},
+      addEventListener() {},
+    }),
+  }
+
+  function createMockNode(tag: string): MockNode {
+    createdByTag.set(tag, (createdByTag.get(tag) ?? 0) + 1)
+    let textVal = ''
+    const node: MockNode = {
+      tag,
+      children: [],
+      dataset: {},
+      className: '',
+      type: '',
+      attrs: {},
+      ownerDocument: null,
+      parentNode: null,
+      get textContent() {
+        if (this.children.length > 0) {
+          return this.children.map(c => c.tag === '#text' ? (c.text ?? '') : c.textContent).join('')
+        }
+        return textVal
+      },
+      set textContent(value: string) {
+        textVal = value
+        this.children = []
+      },
+      appendChild(child: MockNode) {
+        child.parentNode = this
+        this.children.push(child)
+        return child
+      },
+      remove() {
+        if (this.parentNode) {
+          const idx = this.parentNode.children.indexOf(this)
+          if (idx >= 0) {
+            this.parentNode.children.splice(idx, 1)
+          }
+          this.parentNode = null
+        }
+      },
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = v
+      },
+      addEventListener() {
+        chipListenerCount++
+      },
+    }
+    node.ownerDocument = mockDoc
+    return node
+  }
+
+  const container = createMockNode('div')
+  createdByTag.clear()
+
+  const renderer = createIncrementalAnswerRenderer(container as unknown as HTMLElement, 'View source {index}')
+  const initialMap = new Map<number, number>([[1, 1]])
+
+  // Stream paragraph 1 across multiple updates
+  renderer.update('First para ', initialMap)
+  assert.equal(container.children.length, 1)
+  const firstParaNode = container.children[0]
+  renderer.update('First para with [1] and [2].', initialMap)
+  assert.equal(container.children[0], firstParaNode, 'active paragraph should update in place')
+
+  // Blank line freezes paragraph 1 and starts paragraph 2
+  renderer.update('First para with [1] and [2].\n\nSecond para ', initialMap)
+  assert.equal(container.children.length, 2)
+  assert.equal(container.children[0], firstParaNode, 'completed paragraph 1 must keep its exact DOM node')
+  const secondParaNode = container.children[1]
+
+  // Streaming more tokens into paragraph 2 and starting paragraph 3 must not touch paragraph 1 or 2
+  renderer.update('First para with [1] and [2].\n\nSecond para complete [1].\n\nThird para streaming', initialMap)
+  assert.equal(container.children.length, 3)
+  assert.equal(container.children[0], firstParaNode, 'paragraph 1 node must remain frozen')
+  assert.equal(container.children[1], secondParaNode, 'paragraph 2 node must remain frozen')
+  assert.equal(createdByTag.get('p'), 3, 'incremental renderer must create exactly 1 <p> per paragraph, not O(T*P)')
+  assert.equal(chipListenerCount, 0, 'citation chips must not attach per-button click listeners')
+
+  // Verify citation chip attributes for [1] while [2] remains plain text
+  const p1Chips = container.children[0].children.filter(c => c.tag === 'button')
+  assert.equal(p1Chips.length, 1)
+  assert.equal(p1Chips[0].className, 'ask-ai-cite-chip')
+  assert.equal(p1Chips[0].type, 'button')
+  assert.equal(p1Chips[0].dataset.cite, '1')
+  assert.equal(p1Chips[0].attrs['aria-label'], 'View source 1')
+
+  // Late citationIndexMap change invalidates and re-renders previously frozen paragraphs
+  const updatedMap = new Map<number, number>([[1, 1], [2, 2]])
+  assert.equal(citationIndexMapsEqual(initialMap, new Map([[1, 1]])), true)
+  assert.equal(citationIndexMapsEqual(initialMap, updatedMap), false)
+  renderer.reset()
+  renderer.update('First para with [1] and [2].\n\nSecond para complete [1].\n\nThird para streaming', updatedMap)
+  assert.equal(container.children.length, 3)
+  const p1UpdatedChips = container.children[0].children.filter(c => c.tag === 'button')
+  assert.equal(p1UpdatedChips.length, 2, 'reset + update must upgrade late citation [2] into a chip')
+  assert.equal(p1UpdatedChips[1].dataset.cite, '2')
+  assert.equal(chipListenerCount, 0, 're-rendered chips must still attach zero per-button listeners')
+
+  // Final renderAnswerParagraphs also attaches zero per-button listeners
+  renderAnswerParagraphs(
+    container as unknown as HTMLElement,
+    'Final [1]\n\nSecond [2]',
+    updatedMap,
+    'View source {index}',
+  )
+  assert.equal(container.children.length, 2)
+  assert.equal(chipListenerCount, 0)
 })
