@@ -498,7 +498,7 @@ body {
 .ask-ai-input {
   flex: 1 1 auto;
   min-width: 0;
-  border: 1px solid var(--ask-border-strong);
+  border: 1px solid var(--input-border);
   background: var(--ask-surface);
   color: var(--ask-fg);
   font: inherit;
