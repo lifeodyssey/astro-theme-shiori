@@ -35,6 +35,14 @@ for (const { name, page, prefix, expectedCredit } of locales) {
     const retypesetLink = creditParagraph.querySelector('a[href="https://github.com/radishzzz/astro-theme-retypeset"]')
     assert.equal(astroLink?.textContent.trim(), 'Astro')
     assert.equal(retypesetLink?.textContent.trim(), 'Retypeset')
+    assert.ok(
+      astroLink?.getAttribute('class')?.split(/\s+/).includes('inline-link'),
+      `${page} Astro credit link must include inline-link class`,
+    )
+    assert.ok(
+      retypesetLink?.getAttribute('class')?.split(/\s+/).includes('inline-link'),
+      `${page} Retypeset credit link must include inline-link class`,
+    )
     if (name !== 'English') {
       assert.doesNotMatch(creditParagraph.textContent, /Powered by/i, `${page} must not render untagged English "Powered by"`)
     }
