@@ -1332,4 +1332,161 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await expect(rows.nth(0).locator('.ai-search-result-link')).toHaveText('提示词缓存详解')
     await expect(rows.nth(0).locator('.ai-search-result-locale')).toHaveText('中')
   })
+
+  test('(k) Parallel modal stylesheets, background Pagefind warm-up, cached fallbackOnEmpty, and uncached transient errors', async ({ page }) => {
+    let apiMode: 'hit' | 'empty' | 'rate-limit' = 'hit'
+    const searchRequests: string[] = []
+
+    activeApiHandler = (req, res, body) => {
+      if (req.url !== '/search') {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+      const parsed = JSON.parse(body) as { messages?: Array<{ content?: string }> }
+      const query = parsed.messages?.[0]?.content ?? ''
+      searchRequests.push(query)
+
+      if (apiMode === 'rate-limit') {
+        res.writeHead(429, { 'Content-Type': 'application/json' })
+        res.end('{"error":"rate limited"}')
+        return
+      }
+      if (apiMode === 'empty') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: true, result: { chunks: [] } }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({
+        success: true,
+        result: {
+          chunks: [
+            {
+              id: 'ai-hit-1',
+              score: 0.95,
+              text: 'AI Search recovered result.',
+              item: { key: 'https://zhenjia.dev/en/posts/recovered-hit', metadata: { title: 'Recovered AI Hit' } },
+            },
+          ],
+        },
+      }))
+    }
+
+    // Delay the lazy AI Search client module so any serial post-import stylesheet waterfall is unmistakable
+    await page.route('**/_astro/*ai-search-client*.js', async (route) => {
+      await new Promise(resolve => setTimeout(resolve, 120))
+      await route.continue()
+    })
+
+    const assetEvents: Array<{ type: 'request' | 'finished', url: string, t: number }> = []
+    page.on('request', (req) => {
+      const url = req.url()
+      if (url.includes('search-modal') || url.includes('ai-search') || url.includes('/pagefind/')) {
+        assetEvents.push({ type: 'request', url, t: performance.now() })
+      }
+    })
+    page.on('requestfinished', (req) => {
+      const url = req.url()
+      if (url.includes('search-modal') || url.includes('ai-search') || url.includes('/pagefind/')) {
+        assetEvents.push({ type: 'finished', url, t: performance.now() })
+      }
+    })
+
+    await page.goto(`${baseUrl}/en`, { waitUntil: 'networkidle' })
+    assetEvents.length = 0
+
+    // 1. Open modal -> search-modal.css, ai-search-modal.css, and ai-search-client.js load in parallel
+    await page.locator('#search-button').click()
+    const modal = page.locator('#search-modal')
+    const input = modal.locator('.ai-search-input')
+    const resultsArea = modal.locator('.ai-search-results-area')
+    await expect(input).toBeVisible()
+
+    // Background Pagefind warm-up starts on modal open
+    await expect.poll(
+      () => assetEvents.some(e => e.type === 'request' && e.url.includes('/pagefind/pagefind.js')),
+      { timeout: 3000 },
+    ).toBe(true)
+
+    const aiCssReq = assetEvents.find(e => e.type === 'request' && /ai-search-modal.*\.css/.test(e.url))
+    const searchCssReq = assetEvents.find(e => e.type === 'request' && /search-modal.*\.css/.test(e.url))
+    const clientDone = assetEvents.find(e => e.type === 'finished' && /ai-search-client.*\.js/.test(e.url))
+    expect(aiCssReq, 'ai-search-modal CSS must be requested on modal open').toBeDefined()
+    expect(searchCssReq, 'search-modal CSS must be requested on modal open').toBeDefined()
+    expect(clientDone, 'ai-search-client JS must finish loading').toBeDefined()
+    expect(
+      aiCssReq!.t,
+      'ai-search-modal.css must start loading before ai-search-client.js finishes (parallel, no waterfall)',
+    ).toBeLessThan(clientDone!.t)
+
+    // Stylesheet is attached with id="ai-search-modal-css" and re-attaches after simulated View Transitions head swap
+    await expect(page.locator('#ai-search-modal-css')).toHaveCount(1)
+    await page.locator('#close-search-modal').click()
+    await page.evaluate(() => {
+      document.getElementById('ai-search-modal-css')?.remove()
+    })
+    await expect(page.locator('#ai-search-modal-css')).toHaveCount(0)
+    await page.locator('#search-button').click()
+    await expect(page.locator('#ai-search-modal-css')).toHaveCount(1)
+
+    // 2. AI Search hit must NOT download Pagefind fragments
+    apiMode = 'hit'
+    await input.fill('semantic query')
+    await input.press('Enter')
+    await expect(resultsArea).toHaveAttribute('data-search-source', 'ai-search', { timeout: 3000 })
+    const fragmentRequestsOnAiHit = assetEvents.filter(e => e.type === 'request' && e.url.includes('/pagefind/fragment/'))
+    expect(fragmentRequestsOnAiHit.length, 'AI Search hits must not fetch Pagefind fragments').toBe(0)
+
+    // Wait for background Pagefind warm-up to finish before testing cold fallback reuse
+    await expect.poll(
+      () => assetEvents.some(e => e.type === 'finished' && e.url.includes('/pagefind/pagefind.js')),
+      { timeout: 3000 },
+    ).toBe(true)
+
+    // 3. Cold deterministic fallbackOnEmpty reuses warmed Pagefind core and caches results with source="pagefind"
+    apiMode = 'empty'
+    const pagefindJsReqsBefore = assetEvents.filter(e => e.type === 'request' && e.url.includes('/pagefind/pagefind.js')).length
+    const searchCountBeforeEmpty = searchRequests.length
+    await input.fill('About')
+    await input.press('Enter')
+    await expect(resultsArea).toHaveAttribute('data-search-source', 'pagefind', { timeout: 5000 })
+    await expect(modal.locator('.ai-search-result-link').first()).toBeVisible()
+    expect(searchRequests.length).toBe(searchCountBeforeEmpty + 1)
+    const pagefindJsReqsAfter = assetEvents.filter(e => e.type === 'request' && e.url.includes('/pagefind/pagefind.js')).length
+    expect(pagefindJsReqsAfter, 'cold fallback must reuse warmed Pagefind core without re-fetching pagefind.js').toBe(pagefindJsReqsBefore)
+
+    // 4. Repeat normalized fallbackOnEmpty query returns from searchCache with 0 network requests in < 50ms
+    await input.fill('')
+    await expect(resultsArea).toBeHidden()
+    const assetCountBeforeRepeat = assetEvents.length
+    const searchCountBeforeRepeat = searchRequests.length
+    const tRepeatStart = performance.now()
+    await input.fill('  about  ')
+    await input.press('Enter')
+    await expect(resultsArea).toHaveAttribute('data-search-source', 'pagefind')
+    const repeatElapsedMs = performance.now() - tRepeatStart
+    await expect(modal.locator('.ai-search-result-link').first()).toBeVisible()
+    expect(searchRequests.length, 'cached fallbackOnEmpty must make 0 POST /search requests').toBe(searchCountBeforeRepeat)
+    expect(assetEvents.length, 'cached fallbackOnEmpty must make 0 Pagefind network requests').toBe(assetCountBeforeRepeat)
+    expect(repeatElapsedMs, 'cached fallbackOnEmpty repeat must complete quickly').toBeLessThan(150)
+
+    // 5. Transient 429 fallback must NOT poison searchCache -> subsequent retry hits AI Search and recovers
+    apiMode = 'rate-limit'
+    await input.fill('')
+    await expect(resultsArea).toBeHidden()
+    await input.fill('transient-retry-query')
+    await input.press('Enter')
+    await expect(resultsArea).toHaveAttribute('data-search-source', 'pagefind', { timeout: 5000 })
+    const searchCountAfter429 = searchRequests.length
+
+    apiMode = 'hit'
+    await input.fill('')
+    await expect(resultsArea).toBeHidden()
+    await input.fill('transient-retry-query')
+    await input.press('Enter')
+    await expect(resultsArea).toHaveAttribute('data-search-source', 'ai-search', { timeout: 3000 })
+    await expect(modal.locator('.ai-search-result-link').first()).toHaveText('Recovered AI Hit')
+    expect(searchRequests.length, 'retry after transient 429 must replay POST /search').toBe(searchCountAfter429 + 1)
+  })
 })

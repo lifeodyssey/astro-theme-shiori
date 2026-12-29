@@ -41,6 +41,9 @@ declare module 'virtual:retypeset/ask-ai' {
 }
 
 declare module 'virtual:retypeset/ai-search-client' {
-  export const ensureAiSearchStylesheet: (() => Promise<boolean>) | null
   export const mountAiSearchUI: typeof import('./utils/ai-search-client').mountAiSearchUI | null
+}
+
+declare module 'virtual:retypeset/ai-search-styles' {
+  export const aiSearchModalCSS: string | null
 }

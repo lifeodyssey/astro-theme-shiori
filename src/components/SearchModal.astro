@@ -83,6 +83,7 @@ const closeLabel = currentUI.ariaClose
 </dialog>
 
 <script>
+import { aiSearchModalCSS } from 'virtual:retypeset/ai-search-styles'
 import searchModalCSS from '@/styles/search-modal.css?url'
 import { mountPagefindUI } from '@/utils/pagefind'
 import { ensureStylesheet } from '@/utils/stylesheet'
@@ -249,15 +250,19 @@ async function initAiSearch(modal: HTMLDialogElement, container: HTMLElement, to
     return false
   }
 
+  if (!aiSearchModalCSS) {
+    return false
+  }
+
   try {
-    const [cssLoaded, aiModule] = await Promise.all([
+    const [cssLoaded, aiCssLoaded, aiModule] = await Promise.all([
       ensureStylesheet(searchModalCSS, 'search-modal-css'),
+      ensureStylesheet(aiSearchModalCSS, 'ai-search-modal-css'),
       import('virtual:retypeset/ai-search-client'),
     ])
-    if (!aiModule.mountAiSearchUI || !aiModule.ensureAiSearchStylesheet) {
+    if (!aiModule.mountAiSearchUI) {
       return false
     }
-    const aiCssLoaded = await aiModule.ensureAiSearchStylesheet()
     if (!cssLoaded || !aiCssLoaded) {
       throw new Error('Failed to load search modal stylesheet')
     }
