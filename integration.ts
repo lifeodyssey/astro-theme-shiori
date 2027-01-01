@@ -643,6 +643,15 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
             },
           },
           vite: {
+            build: {
+              // Keep Vite's 4 KB inline default for non-script assets (e.g.
+              // small SVGs/fonts), but force hoisted JS/MJS component scripts
+              // to emit as cacheable `/_astro/*.js` bundles instead of being
+              // duplicated inline across every HTML page.
+              assetsInlineLimit:
+                config.vite?.build?.assetsInlineLimit
+                ?? ((filePath: string) => (filePath.endsWith('.js') || filePath.endsWith('.mjs') ? false : undefined)),
+            },
             plugins: [
               {
                 // Vite 7 (Astro 6) is stricter about resolve.alias replacements:
