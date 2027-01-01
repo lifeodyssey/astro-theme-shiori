@@ -41,30 +41,40 @@ const hasPool = poems.length > 0
 )}
 
 <script is:inline>
-  // Once-seen-not-repeated picker. Runs on every page load. If the pool
-  // is fully seen, the seen list resets so the cycle restarts. Storage
-  // failures (private mode, full disk) silently fall through to "always
-  // show the first poem" — which is fine, never crashes the page.
-  (function () {
-    const areas = document.querySelectorAll('.rail-quote-area')
-    areas.forEach(function (area) {
-      const lang = area.getAttribute('data-lang')
-      const quotes = area.querySelectorAll('.rail-quote')
-      if (quotes.length <= 1) return
-      const key = 'rail-quote-seen:' + lang
-      let seen = []
-      try { seen = JSON.parse(localStorage.getItem(key) || '[]') } catch (e) {}
-      const allIds = Array.from(quotes).map(function (q) { return q.getAttribute('data-id') })
-      let unseen = allIds.filter(function (id) { return seen.indexOf(id) === -1 })
-      if (unseen.length === 0) { seen = []; unseen = allIds }
-      const pick = unseen[Math.floor(Math.random() * unseen.length)]
-      quotes.forEach(function (q) {
-        q.style.display = (q.getAttribute('data-id') === pick) ? '' : 'none'
-      })
-      seen.push(pick)
-      try { localStorage.setItem(key, JSON.stringify(seen)) } catch (e) {}
+// Once-seen-not-repeated picker. Runs on every page load. If the pool
+// is fully seen, the seen list resets so the cycle restarts. Storage
+// failures (private mode, full disk) silently fall through to "always
+// show the first poem" — which is fine, never crashes the page.
+(function () {
+  const areas = document.querySelectorAll('.rail-quote-area')
+  areas.forEach((area) => {
+    const lang = area.getAttribute('data-lang')
+    const quotes = area.querySelectorAll('.rail-quote')
+    if (quotes.length <= 1)
+      return
+    const key = `rail-quote-seen:${lang}`
+    let seen = []
+    try {
+      seen = JSON.parse(localStorage.getItem(key) || '[]')
+    }
+    catch {}
+    const allIds = Array.from(quotes).map(q => q.getAttribute('data-id'))
+    let unseen = allIds.filter(id => !seen.includes(id))
+    if (unseen.length === 0) {
+      seen = []
+      unseen = allIds
+    }
+    const pick = unseen[Math.floor(Math.random() * unseen.length)]
+    quotes.forEach((q) => {
+      q.style.display = (q.getAttribute('data-id') === pick) ? '' : 'none'
     })
-  })()
+    seen.push(pick)
+    try {
+      localStorage.setItem(key, JSON.stringify(seen))
+    }
+    catch {}
+  })
+})()
 </script>
 
 <style>

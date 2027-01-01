@@ -5,7 +5,7 @@ import {
   resolveVFileLocale,
 } from '../i18n/aria.mjs'
 
-const FOOTNOTE_REF_FROM_LABEL_REGEX = /^Back to (?:reference|content)\s+(.+)$/i
+const FOOTNOTE_REF_FROM_LABEL_REGEX = /^Back to (?:reference|content)\s+(\S.*)$/i
 const FOOTNOTE_REF_FROM_HREF_REGEX = /^#(?:user-content-)?fnref-(.+)$/i
 
 function isFootnoteBackref(node) {

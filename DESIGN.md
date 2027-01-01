@@ -1,218 +1,74 @@
-# DESIGN.md
+# Design contract: continuous reading
 
-The design source-of-truth for retypeset-odyssey. Read this before changing
-visuals, adding pages, or making typographic decisions. Update it (don't
-diverge silently) when the system shifts.
+This is the design reference for the approved three-page local candidate (2026-12-30). It supersedes the earlier yellow-marker visual direction. The package and site names, public URLs, article content, and OG card pipeline are unchanged. Keep `DESIGN_PROMPT.md` aligned with this document.
 
-This file is the canonical design context the `/impeccable` skill loads.
-The flagship consumer is [zhenjia.dev](https://zhenjia.dev).
+## Principles
 
-For generating on-brand visuals with tools that can't read this repo (v0,
-Figma Make, Stitch, an LLM mockup), see the self-contained paste-in prompt in
-`DESIGN_PROMPT.md` — keep the two in sync.
+1. White paper and a restrained red reading mark. The content carries the page; decoration must not compete with paragraphs or data.
+2. A handwritten Life Odyssey signature remains in the desktop right rail. There are no margin-note cards.
+3. Home, the full article, and the continuous timeline form one reading journey. Return to the actual source page, year, item, viewport offset, and keyboard focus.
+4. Chinese, Japanese, and English use their own serif stacks and natural wrapping. Every home entry has the same title size and a readable summary; there is no featured title scale.
+5. The outline moves with available width. A mobile bottom dock exists only when there is a usable, enabled TOC. Finding a sentence in this article works independently.
 
-## Origin
+## Color and tokens
 
-retypeset-odyssey forks [astro-theme-retypeset](https://github.com/radishzzz/astro-theme-retypeset).
-The upstream tagline is the cleanest one-liner anyone has written about this
-visual system:
+The existing configurable background, primary, secondary, muted, and highlight roles remain the public palette interface. `src/styles/global.css` maps them to reading aliases; do not add a second competing theme configuration. Consumer overrides still win.
 
-> creates a reading experience reminiscent of paper books, reviving the beauty
-> of typography. Details in every sight, elegance in every space.
+| Role | Light default | Dark default |
+| --- | --- | --- |
+| Paper | `#fcfcfa` | `#191a1b` |
+| Main ink | `#181918` | `#f0f0ec` |
+| Body copy | `#303130` | `#d6d7d4` |
+| Secondary text | `#60615f` | `#aaaca9` |
+| Active link / outline | `#b3281d` | `#ff8879` |
+| Code / inset surface | `#efefec` | `#292a2b` |
+| Decorative rule | `#dedfda` | `#38393a` |
 
-That sentence is binding. Every design decision here either reinforces
-"paper book typography revived on a screen" or it is wrong.
+The pale rule is decorative, not the sole boundary or state signal of an interactive control. Focus and necessary control outlines use a stronger text/accent role. Article matches use the configurable pale-red marker with main-ink characters; the selected result also has a non-color indicator. Required body text contrast is 4.5:1 and necessary UI/focus contrast is 3:1.
 
-Our fork adds operational scope (trilingual content, tag URL encoding, npm
-packaging, SEO redirects), not aesthetic deviations. Visual changes should
-treat the upstream as the spine and themselves as fascia — additive,
-non-contradictory.
+Shared tokens: column `42rem` (672px), right rail `14rem` (224px), desktop top space `5rem`, title/meta gap `.875rem`, paragraph gap `1.25rem`, touch target `2.75rem`, icon `1.25rem`, mobile TOC dock `3.25rem` plus `env(safe-area-inset-bottom)`. Code corners are 3px. Panel entry is 140ms with `cubic-bezier(.22,1,.36,1)`; focus transition is 150ms. Respect the existing reduced-motion preference.
 
-## Design Context
+## Typography
 
-### Users
-The reader is a stranger who landed via search or a feed — often technical
-(AI coding agents, oceanography, software engineering), often Japanese or
-English-speaking despite the Chinese primary. They scan first, commit
-second.
+Font roles live in `src/styles/font.css`; do not download new fonts during rendering.
 
-On navigation pages (`/categories`, `/tags`, `/timeline`), the explicit job
-is **"find a post I half-remember"**. Fast in, fast out. These pages are
-tools, not vitrines. Visual decoration that slows the scan is a regression.
+| Role | Stack | Desktop size / leading | Mobile size / leading |
+| --- | --- | --- | --- |
+| Chinese body | Literata, Noto Serif SC, Songti SC, STSong, Georgia, serif | 19px / 1.92 | 17px / 1.88 |
+| Japanese body | Source Serif 4, Noto Serif JP, Hiragino Mincho ProN, Yu Mincho, Georgia, serif | 19px / 1.92 | 17px / 1.88 |
+| English body | Iowan Old Style, Georgia, serif | 21px / 1.64 | 19px / 1.62 |
+| Signature | Snell Roundhand, bundled Snell-Black, Zapfino, Georgia, serif | 36px / 1.25 | fits one line at default size |
+| Controls | system UI with CJK fallbacks | 14px / 1.6 baseline | minimum 44px touch targets |
+| Code | IBM Plex Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace | .82em / 1.5 | locally scrollable when needed |
 
-Content pages (`/posts/<slug>`) are the opposite: they reward leaning in.
-The two modes coexist in the same typographic system without competing.
+Font names are fallback lists, not a claim every font is bundled or installed. Preserve the existing local font delivery and preload contract. Paragraphs align to the reading start; mobile CJK must not stretch mixed Latin words through justification. Titles and summaries wrap without line clamps. Dates remain below titles.
 
-### Brand Personality
-Three words: **lyrical, academic, time-aware.**
+## Responsive layout
 
-- **Lyrical** comes from the Chinese subtitle "人生若只如初见" (Nalan
-  Xingde), the "Life Odyssey" naming, and Snell Roundhand showing up in
-  headings and dates. There is a poem hiding behind the math.
-- **Academic** comes from STIX (the LaTeX-adjacent math-friendly serif),
-  citations baked into post conventions, and the bibliography category. The
-  author writes from a research posture, not a "growth" one.
-- **Time-aware** comes from the persona convention of dating every claim
-  ("as of 2026-05") and from the existence of `/timeline` itself. The
-  author treats their writing as a thing that ages, not a thing that
-  stands still.
+| Available viewport | Reading layout |
+| --- | --- |
+| 320–620px | Natural header row, direct language action and search; footer navigation in 3 + 4 items. Gutters `clamp(18px,5.5vw,30px)`. Theme control in the footer. |
+| 621–1023px | Quiet top header; reading column capped at 672px. |
+| 1024px and wider | 672px reading column with the 224px signature/navigation rail on the right. |
+| 1280px and wider | Article outline or timeline years may use the left rail. |
 
-The voice these three words exclude is just as important: not playful,
-not corporate, not opinion-as-marketing, not "framework of the week".
+These are default-size targets, not fixed viewport canvases. At 200% text enlargement the available reading width takes priority. The header and timeline rows wrap naturally instead of squeezing titles into a one-character column. Short desktop windows allow compact rail navigation while retaining visible focus and access to every action. Code and tables may scroll within their own containers; the whole page must not scroll horizontally.
 
-### Aesthetic Direction
-A pre-WYSIWYG book page reimagined for the screen. Wide white margins on
-desktop. Section title pinned to a right sidebar — the way a textbook's
-running head sits in the gutter. Body left-aligned and ranging. A single
-saturated yellow (`oklch(0.93 0.195 103)`) used like a highlighter pen,
-nothing else does color. Hover reveals a half-em yellow underline behind
-the link, simulating a marker stroke after the eye lands.
+## Component contracts
 
-Light mode is the default and the canon. Dark mode exists for late-night
-readers but is not the brand.
+- `PostList`: equal title sizes; one date; author summary when nonblank, otherwise a cleaned excerpt. No sample counts, fixed language lists, trial chapters, or artificial “read full article” truncation.
+- Post body: all real content, public heading IDs, footnotes, code-copy, figures, metadata, and existing detail-page functions remain. The first content blocks retain their existing entry rhythm.
+- `TOC`: native nested outline links and an accessible disclosure. `toc:false` wins. No headings means no empty mobile dock. Direct hash URLs keep priority over saved list positions.
+- `ArticleFind`: local visible-article search, separate from global search. Results grouped by actual sections, initially expanded for a new query; duplicate sentences are coalesced. Clicking a result reaches its exact text; reopening retains the chosen sentence and same-query groups. IME composition, Escape, focus, and route cleanup are part of the contract.
+- Global search: keep the existing entry and Cmd/Ctrl+K, configured Cloudflare AI Search, and Pagefind fallback. Ask AI remains disabled. Script-dependent buttons appear only after initialization; reserve their invisible, non-focusable geometry in scripting-enabled browsers to avoid pushing the article down. No-JS reading and native links still work, with those buttons removed from layout.
+- Timeline: continuous chronological entries and year jumps, with aligned dates and wrapping titles. Year controls reflect real data. Native year links remain usable without JavaScript.
+- Reading return: same-tab, same-language actual source only; no invented pagination or history entries. Respect reader scroll/keyboard input and browser Back/Forward. The signature is an explicit return to the top-level home.
+- Sound: retain the original ten WAV files, original desktop trigger gate, user gesture, mute/volume choices, and reduced-motion behavior. Do not add sounds to navigation or article entry.
 
-The site should feel like a thing someone made carefully, by hand, for one
-audience: people who would still own physical books in 2026.
+## Verification and prohibited patterns
 
-### Design Principles
-1. **Typography carries the design.** If a change would work without the
-   custom fonts, it is the wrong change. Hierarchy, rhythm, and emotion
-   come from font-role + weight + size, never from boxes or icons.
-2. **One accent, used sparingly.** The yellow highlight is the only chroma
-   on the page. Adding a second accent color is a regression.
-3. **Density is honesty.** A reader who came to find a post wants 80
-   visible tags, not 12 oversized chips. Resist the urge to "let it
-   breathe" on index/navigation pages.
-4. **Right-rail title, left-flow content.** Page identity lives in the
-   pinned right column (`uno-desktop-column`). The main column is for
-   what the reader came for. Do not duplicate the title at the top of
-   the main column.
-5. **Motion only on intent.** Hover is the only place animation is welcome
-   (the highlight underline). No scroll-jacking, no entrance staggers,
-   no decorative reveals. Page transitions are Astro's defaults.
+Compare identical content, language, theme, and viewport before/after. Check zh/en/ja in both modes at 320/375/414/768/1024/1440+, the 620/621, 1023/1024, and 1279/1280 boundaries, 200% text, landscape, reduced motion, forced colors, slow fonts, no JavaScript, anchors, browser history, and full-length content. Distinguish automation from physical-device, soft-keyboard, and safe-area testing.
 
-## Typographic System
+Keep the 0.4.2 per-page UnoCSS gate and standalone HTML isolation. Migrate obsolete class-name sentinels to equivalent computed-style assertions; do not remove behavior assertions to obtain green tests. The consumer must retain overrides, dependency checks, and post-build processing.
 
-Already encoded in `uno.config.ts`:
-
-| Role         | Family          | Where it appears                          |
-|--------------|-----------------|-------------------------------------------|
-| `font-title` | Snell-Black     | Site title, page H1 on listing pages      |
-| `font-navbar`| STIX-Italic     | Subtitle, breadcrumbs, post metadata      |
-| `font-time`  | STIX            | Dates, reading-time, all temporal labels  |
-| `font-serif` | STIX            | Body copy (with `heti` CJK typography)    |
-| `EarlySummer`| EarlySummer-VF  | CJK characters (subset, variable weight)  |
-| (fallback)   | NotoSansSC      | CJK fallback when EarlySummer misses      |
-
-Rules:
-- **Never introduce a fifth font role.** If a new context needs a different
-  voice, it's either `font-title` (display), `font-navbar` (italic
-  metadata), or `font-serif` (body) — pick one.
-- **No sans-serif outside system UI fallback.** The site has no design role
-  for sans-serif body. Adding one would break the paper-book contract.
-- **Scale = 0.85 → 1.0 → 1.25 → 1.5 → 2 → 2.5rem.** Mostly via UnoCSS
-  utilities (`text-3.5`, `text-4`, `text-5`, `text-6`, `text-8`, `text-9`).
-
-H1 has TWO distinct slots and they are not interchangeable:
-
-- **Site title H1** (in `Header.astro`, every page): `font-title text-8 lg:text-9`
-  (~32→36px). The brand mark, always at the top of the right-rail column.
-- **Page H1** (per-page heading like "Tags" / "Categories" / "Timeline"):
-  `font-bold text-5 lg:text-6` (~20→24px). A deliberate step down — the
-  site title already does the loud work, so the page identity sits as
-  a sub-heading rather than competing. Using the H1 slot bigger here
-  would double-stack two large headings and lose the paper-book quiet.
-
-Upstream Retypeset doesn't have per-page H1 at all (just the site title +
-`<title>`); our fork adds the smaller page H1 so each destination has a
-named anchor when scanned independently.
-
-## Color System
-
-Defined in `default-config.yaml > color`. Light is canon; dark mirrors it
-with reduced contrast.
-
-| Token       | Light                              | Role                                |
-|-------------|------------------------------------|-------------------------------------|
-| background  | `oklch(96% 0.005 298)`             | Page surface (slight purple tint)   |
-| primary     | `oklch(25% 0.005 298)`             | Body text, hovered links            |
-| secondary   | `oklch(40% 0.005 298)`             | Metadata, borders, idle text        |
-| highlight   | `oklch(0.93 0.195 103 / 0.5)`      | The single accent — yellow marker   |
-
-`hue 298` is the cohesion glue: every "neutral" is faintly purple (chroma
-0.005), which makes the yellow accent feel like a deliberate punch rather
-than a default browser highlight. **Never tint a neutral toward a different
-hue.** Never raise chroma on a neutral past 0.02.
-
-The 60-30-10 here:
-- **60%** background (paper)
-- **30%** secondary/primary text + hairline borders
-- **10%** is `highlight` and `font-title` (Snell), used like punctuation
-
-## Spatial System
-
-Two shortcuts in `uno.config.ts` are the spine:
-
-```
-uno-desktop-column   fixed right-[max(5rem,calc(50vw-35rem))] w-14rem
-uno-decorative-line  mb-4.5 h-0.25 w-10 bg-secondary/25 lg:(mb-6 w-11)
-```
-
-`uno-desktop-column` is the right-rail position for page titles, subtitles,
-counts, language switchers. New pages MUST use this — it's how a reader
-recognizes which kind of page they're on.
-
-`uno-decorative-line` is the only non-typographic separator we use. Reach
-for it instead of inventing borders, dividers, or section backgrounds.
-
-Spacing scale (UnoCSS units, 1 = 0.25rem):
-- Within a row of metadata: `gap-3` to `gap-6`
-- Between list items: `mb-5.5 lg:mb-7.5` (post list pattern)
-- Between major sections: `mb-7.5 lg:mb-10.5` (page section pattern)
-
-## Interaction Signature
-
-The one piece of motion on the site is the highlight underline:
-
-```css
-.highlight-hover::after {
-  position: absolute;
-  left: 0;
-  bottom: 0.7em;    /* 0.35em for inline-in-text variants */
-  height: 0.5em;
-  width: 100%;
-  background: var(--highlight);
-  z-index: -1;
-  transition: width 200ms ease-out;
-}
-```
-
-It is a marker-pen swipe that appears behind a link on hover. It is the
-ONLY way links "react" — no underline, no color shift, no transform. New
-interactive surfaces should reuse this primitive (`.highlight-hover` class
-+ ensure parent is `position: relative`), not invent new ones.
-
-## What This Site Is Not
-
-A negative reference list, since the positive vocabulary above is narrow
-and easy to drift away from.
-
-- **Not a Vercel/Linear-style dev blog.** No Inter, no card grids, no
-  gradient hero, no auto-staggered fade-ins, no monospace as decoration.
-- **Not a Medium/Substack author page.** No subscribe-to-newsletter CTA,
-  no "follow for more", no end-of-post related-posts carousel.
-- **Not a WordPress dashboard.** No sidebar widgets, no visit counter, no
-  most-popular module, no "recent comments".
-- **Not Notion/Obsidian public.** No graph view, no kanban, no database
-  embed, no Mermaid as decoration. (Mermaid is allowed inside a post when
-  the post earns it; never on chrome.)
-- **Not an AI-design-system reference.** No glassmorphism, no purple-blue
-  gradient, no neon on dark, no rounded-rectangle-with-soft-shadow card,
-  no large icon above heading. Anything from the impeccable `<absolute_bans>`
-  list is a non-starter.
-
-## Updating This Doc
-
-When the system shifts (new font role, new shortcut, new accent), update
-this file in the same commit as the code change. A README for the design
-that lags the code is worse than no README.
+Do not introduce a hero card, unequal list title sizes, yellow search marks, margin-note decorations, hidden overflow to conceal layout defects, sample chapter counts, forced audio, new Ask AI UI, theme/package renaming, or new share-card designs in this change. Publishing and renaming remain deferred.

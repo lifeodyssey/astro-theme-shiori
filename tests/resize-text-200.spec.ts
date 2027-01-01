@@ -1,7 +1,12 @@
 import type { Page } from '@playwright/test'
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
 
-const BASE_URL = 'http://localhost:4321'
+const BASE_URL = process.env.READING_TEST_ORIGIN || 'http://localhost:4321'
+
+test.beforeEach(async ({ context }) => {
+  await context.route('**/*', route => ['127.0.0.1', 'localhost'].includes(new URL(route.request().url()).hostname) ? route.continue() : route.abort())
+})
 
 const DESKTOP_VIEWPORTS = [
   { label: '1024x768', width: 1024, height: 768 },
@@ -109,7 +114,7 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
           const rail = document.querySelector('.site-rail') as HTMLElement | null
           const main = document.querySelector('main#main-content') as HTMLElement | null
           const footer = document.querySelector('body > footer') as HTMLElement | null
-          const toc = document.querySelector('#toc-container') as HTMLElement | null
+          const toc = document.querySelector('#reading-toc-dock') as HTMLElement | null
           if (!rail || !main || !footer) {
             return null
           }
@@ -122,16 +127,16 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
             return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }
           }
 
-          const navLinks = Array.from(rail.querySelectorAll('nav a')).map((el) => {
+          const navLinks = Array.from(footer.querySelectorAll('nav a')).map((el) => {
             const r = el.getBoundingClientRect()
-            const railRect = rail.getBoundingClientRect()
+            const railRect = footer.getBoundingClientRect()
             return {
               text: el.textContent?.trim() ?? '',
               clipped: r.left < railRect.left - 0.5 || r.right > railRect.right + 0.5 || r.top < railRect.top - 0.5 || r.bottom > railRect.bottom + 0.5,
             }
           })
 
-          const controls = Array.from(rail.querySelectorAll('.shell-actions button, .shell-actions a')).map((el) => {
+          const controls = Array.from(rail.querySelectorAll('.shell-actions button, .shell-actions a')).filter(el => el.checkVisibility()).map((el) => {
             const r = el.getBoundingClientRect()
             const railRect = rail.getBoundingClientRect()
             return {
@@ -142,6 +147,8 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
 
           return {
             rootFontSize: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+            viewportHeight: window.innerHeight,
+            bottomPadding: Number.parseFloat(getComputedStyle(document.body).paddingBottom),
             railPosition: getComputedStyle(rail).position,
             footerPosition: getComputedStyle(footer).position,
             footerHeightVar: document.documentElement.style.getPropertyValue('--footer-height').trim(),
@@ -176,7 +183,14 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
         expect(overlaps(audit!.mainBox, audit!.footerBox), `main overlaps footer at ${vp.label} (${route})`).toBe(false)
         expect(overlaps(audit!.railBox, audit!.footerBox), `rail overlaps footer at ${vp.label} (${route})`).toBe(false)
         if (audit!.tocBox) {
-          expect(audit!.tocPosition, `TOC in-flow at ${vp.label} (${route})`).not.toBe('fixed')
+          if (vp.width / audit!.rootFontSize < 38.8125) {
+            expect(audit!.tocPosition, `small effective viewport retains the mobile directory at ${vp.label} (${route})`).toBe('fixed')
+            expect(audit!.tocBox.bottom).toBeCloseTo(audit!.viewportHeight, 0)
+            expect(audit!.bottomPadding).toBeGreaterThanOrEqual(audit!.tocBox.height)
+          }
+          else {
+            expect(audit!.tocPosition, `TOC in-flow at ${vp.label} (${route})`).not.toBe('fixed')
+          }
           expect(overlaps(audit!.tocBox, audit!.railBox), `TOC overlaps rail at ${vp.label} (${route})`).toBe(false)
           expect(overlaps(audit!.tocBox, audit!.footerBox), `TOC overlaps footer at ${vp.label} (${route})`).toBe(false)
         }
@@ -205,7 +219,7 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
       if (el.closest('body > div > header')) {
         return 'header'
       }
-      if (el.closest('body > div > nav')) {
+      if (el.closest('.site-navigation')) {
         return 'nav'
       }
       if (el.closest('.shell-actions')) {
@@ -221,8 +235,9 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
     })
 
     const regions: string[] = []
+    const tabLimit = await page.locator('a[href], button, input, [tabindex="0"]').count() + 2
     let lastRegion = ''
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < tabLimit; i++) {
       await page.keyboard.press('Tab')
       const region = await readFocusedRegion()
       if (region === 'body') {
@@ -241,12 +256,12 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
       () => document.querySelectorAll('main#main-content a[href], main#main-content button, main#main-content [tabindex="0"]').length > 0,
     )
     const expected = hasMainFocusables
-      ? ['skip', 'header', 'nav', 'actions', 'main', 'footer']
-      : ['skip', 'header', 'nav', 'actions', 'footer']
+      ? ['skip', 'header', 'actions', 'main', 'nav', 'footer']
+      : ['skip', 'header', 'actions', 'nav', 'footer']
     expect(regions).toEqual(expected)
   })
 
-  test('article TOC acts as inline disclosure and floating controls appear on scroll at 200% on 1280x800', async ({ page }) => {
+  test('article TOC stays a usable native disclosure at 200% on 1280x800', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const articleRoute = await findFirstArticleRoute(page)
     test.skip(!articleRoute, 'No article routes exist in standalone theme build')
@@ -258,29 +273,29 @@ test.describe('WCAG 2.2 SC 1.4.4 200% text resize single-column reflow', () => {
     test.skip(await tocContainer.count() === 0, 'Article has no TOC headings')
 
     const tocToggle = page.locator('#toc-toggle')
-    const tocWrapper = page.locator('#toc-accordion-wrapper')
-    const floatingControls = page.locator('#floating-reading-controls')
+    const tocLinks = page.locator('#toc-links-list a')
 
     expect(await tocContainer.evaluate(el => getComputedStyle(el).position)).not.toBe('fixed')
     await expect(tocToggle).toBeVisible()
-    await expect(tocToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(await tocWrapper.evaluate(el => (el as HTMLElement).inert)).toBe(true)
+    await expect(tocContainer).not.toHaveAttribute('open', '')
+    await expect(tocLinks.first()).toBeHidden()
 
     await tocToggle.click()
-    await expect(tocToggle).toHaveAttribute('aria-expanded', 'true')
-    expect(await tocWrapper.evaluate(el => (el as HTMLElement).inert)).toBe(false)
+    await expect(tocContainer).toHaveAttribute('open', '')
+    await expect(tocLinks.first()).toBeVisible()
 
     await tocToggle.click()
-    await expect(tocToggle).toHaveAttribute('aria-expanded', 'false')
-    expect(await tocWrapper.evaluate(el => (el as HTMLElement).inert)).toBe(true)
+    await expect(tocContainer).not.toHaveAttribute('open', '')
+    await expect(tocLinks.first()).toBeHidden()
 
     await page.evaluate(() => {
       document.body.style.minHeight = '2400px'
       window.scrollTo(0, 400)
     })
-    await expect(floatingControls).toBeVisible()
-    expect(await floatingControls.evaluate(el => (el as HTMLElement).inert)).toBe(false)
-    expect(await floatingControls.evaluate(el => (el as HTMLElement).hidden)).toBe(false)
+    await tocToggle.scrollIntoViewIfNeeded()
+    await tocToggle.click()
+    await expect(tocLinks.last()).toHaveAttribute('href', /^#.+/)
+    await expect(tocContainer).toHaveAttribute('open', '')
   })
 
   test('720x450 viewport (1440px @ 200% browser zoom) reflows cleanly with zero horizontal overflow', async ({ page }) => {

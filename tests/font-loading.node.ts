@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'node-html-parser'
+import { parse as parseYaml } from 'yaml'
 import { cjkLocales, isCjkLocale, langMap } from '../src/i18n/config.ts'
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url))
@@ -85,7 +86,8 @@ test('standalone font-cjk CSS asset contains all 69 EarlySummer rules with font-
   assert.equal(swapDescriptors.length, 69, `font-cjk CSS must preserve font-display: swap on all 69 rules, found ${swapDescriptors.length}`)
 })
 
-test('HTML pages gate font-cjk CSS and subset preload to CJK locales and omit decorative or unused serif preloads', async () => {
+test('HTML pages gate CJK assets by locale, serif preload by config, and omit decorative preloads', async () => {
+  const defaultConfig = parseYaml(await readFile(join(REPO_ROOT, 'default-config.yaml'), 'utf8')) as { global: { fontStyle: string } }
   const astroFiles = await readdir(ASTRO_DIR)
   const cjkCssFile = astroFiles.find(file => /^font-cjk\.[^/]+\.css$/.test(file))
   assert.ok(cjkCssFile, 'dist/_astro must contain a standalone font-cjk.*.css asset')
@@ -105,10 +107,16 @@ test('HTML pages gate font-cjk CSS and subset preload to CJK locales and omit de
       'Snell-Bold-SF.woff2',
       'Snell-Black-SF.woff2',
       'STIX-Italic-VF.woff2',
-      'STIX-VF.woff2',
     ]) {
       const preload = html.querySelector(`head link[rel="preload"][href*="${excludedFont}"]`)
-      assert.equal(preload, null, `${file} must NOT preload ${excludedFont} under default sans config`)
+      assert.equal(preload, null, `${file} must NOT preload decorative or italic font ${excludedFont}`)
+    }
+
+    const serifPreload = html.querySelector('head link[rel="preload"][href*="STIX-VF.woff2"]')
+    assert.equal(Boolean(serifPreload), defaultConfig.global.fontStyle === 'serif', `${file} must preload STIX only when the configured default is serif`)
+    if (serifPreload) {
+      assert.equal(serifPreload.getAttribute('as'), 'font')
+      assert.equal(serifPreload.getAttribute('type'), 'font/woff2')
     }
 
     const subsetPreload = html.querySelector('head link[rel="preload"][href*="EarlySummer-VF-Subset.woff2"]')
@@ -168,7 +176,7 @@ test('public/fonts and dist/fonts exclude build-only .otf fonts and Font Subset 
   }
 
   const ogFonts = (await readdir(join(REPO_ROOT, 'assets/og-fonts'))).sort()
-  assert.deepEqual(ogFonts, ['NotoSansSC-Bold.otf', 'NotoSansSC-Regular.otf'])
+  assert.deepEqual(ogFonts, ['IBMPlexMono-Medium.ttf', 'Literata-Variable.ttf', 'NotoSerifSC-SemiBold.otf'])
 
   const pkg = JSON.parse(await readFile(join(REPO_ROOT, 'package.json'), 'utf8')) as { files?: string[] }
   assert.ok(pkg.files?.includes('assets/og-fonts'), 'package.json files must include assets/og-fonts')

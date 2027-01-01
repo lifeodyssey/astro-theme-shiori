@@ -11,6 +11,7 @@ import lqipCSS from '@/styles/lqip.css?url'
 import markdownCSS from '@/styles/markdown.css?url'
 import { GA_CRAWLER_UA_PATTERN_SOURCE } from '@/utils/ai-search'
 import { withBase } from '@/utils/base'
+import { normalizeOgImageUrl } from '@/utils/og-image'
 import { getPageInfo, is404Page, shouldNoindex } from '@/utils/page'
 import {
   buildBreadcrumbList,
@@ -20,11 +21,13 @@ import {
   getSiteRootPath,
   serializeJsonLd,
 } from '@/utils/seo'
+import { resolveLocalizedSiteText, resolveSiteTitle } from '@/utils/site-meta'
 
 interface Props {
   postTitle?: string
   postDescription?: string
   postSlug?: string
+  ogImage?: string
   supportedLangs?: Language[]
   noindex?: boolean
   hasMath?: boolean
@@ -44,6 +47,7 @@ const {
   postTitle,
   postDescription,
   postSlug,
+  ogImage,
   supportedLangs = [],
   noindex: noindexProp = false,
   hasMath = false,
@@ -84,15 +88,14 @@ const { customGoogleAnalyticsJS = '', customUmamiAnalyticsJS = '' } = themeConfi
 
 // Site Metadata
 const metaTheme = defaultMode === 'dark' ? darkMode : lightMode
-const siteTitle = i18nTitle ? currentUI.title : title
-// subtitle may be a plain string (legacy) or a per-language map; see Header.astro.
-const siteSubtitle = typeof subtitle === 'object' && subtitle !== null
-  ? ((subtitle as Record<string, string>)[currentLang] || currentUI.subtitle)
-  : (i18nTitle ? currentUI.subtitle : subtitle)
-const siteDescription = i18nTitle ? currentUI.description : description
+const siteTitle = resolveSiteTitle(title, currentUI.title, i18nTitle)
+const siteSubtitle = resolveLocalizedSiteText(subtitle, currentUI.subtitle, currentLang, i18nTitle)
+const siteDescription = resolveLocalizedSiteText(description, currentUI.description, currentLang, i18nTitle, true)
 
 // Page Metadata
-const pageTitle = postTitle ? `${postTitle} | ${siteTitle}` : `${siteTitle} - ${siteSubtitle}`
+const pageTitle = postTitle
+  ? `${postTitle} | ${siteTitle}`
+  : (siteSubtitle ? `${siteTitle} - ${siteSubtitle}` : siteTitle)
 const pageDescription = postDescription || siteDescription
 const canonicalPath = getCanonicalPath(Astro.url.pathname)
 const canonicalUrl = new URL(canonicalPath, themeConfig.site.url)
@@ -111,9 +114,12 @@ const defaultAlternatePath = omitHreflang
   : getDefaultAlternatePath(canonicalPath, currentLang, pageLangs)
 const rssFeedHref = getLocalizedPath('/rss.xml')
 const atomFeedHref = getLocalizedPath('/atom.xml')
-const pageImage = postSlug
-  ? new URL(withBase(`/og/${postSlug}.png`, base), themeConfig.site.url)
-  : new URL(withBase('/og/site.png', base), themeConfig.site.url)
+const customOgImage = normalizeOgImageUrl(ogImage, themeConfig.site.url, base)
+const pageImage = customOgImage
+  ? new URL(customOgImage)
+  : postSlug
+    ? new URL(withBase(`/og/${postSlug}.png`, base), themeConfig.site.url)
+    : new URL(withBase('/og/site.png', base), themeConfig.site.url)
 const ogImageWidth = '1200'
 const ogImageHeight = '630'
 
@@ -441,7 +447,8 @@ const jsonLd = serializeJsonLd({
 
   function scheduleSoftNavCleanup(token) {
     const postContent = document.getElementById('post-content')
-    const animatedCount = postContent ? Math.min(postContent.children.length, MAX_ANIMATED_POST_BLOCKS) : 0
+    const animationContainer = postContent?.querySelector(':scope > [data-article-find-content]') ?? postContent
+    const animatedCount = animationContainer ? Math.min(animationContainer.children.length, MAX_ANIMATED_POST_BLOCKS) : 0
 
     if (animatedCount === 0) {
       if (token === softNavToken) {
@@ -450,7 +457,7 @@ const jsonLd = serializeJsonLd({
       return
     }
 
-    const lastAnimatedChild = postContent.children[animatedCount - 1]
+    const lastAnimatedChild = animationContainer.children[animatedCount - 1]
     const onAnimationDone = (event) => {
       if (event.target !== lastAnimatedChild || event.animationName !== 'fadeInUp') {
         return
@@ -476,8 +483,8 @@ const jsonLd = serializeJsonLd({
     }
   }
 
-  if (!window.__retypesetHeadTransitionListeners) {
-    window.__retypesetHeadTransitionListeners = true
+  if (!window.__shioriHeadTransitionListeners) {
+    window.__shioriHeadTransitionListeners = true
 
     document.addEventListener('astro:before-preparation', (event) => {
       const prepToken = ++softNavToken
@@ -563,8 +570,8 @@ const jsonLd = serializeJsonLd({
           window.dataLayer.push(arguments)
         }
 
-        if (!window.__retypesetGaInitialized) {
-          window.__retypesetGaInitialized = true
+        if (!window.__shioriGaInitialized) {
+          window.__shioriGaInitialized = true
           window.gtag('js', new Date())
 
           const gaConfig = customGoogleAnalyticsJS

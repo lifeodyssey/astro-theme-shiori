@@ -11,7 +11,7 @@
  *
  *   - Built-in collections: `posts`, `notes`, `journals` are always
  *     candidates. They appear in the result unless the consumer explicitly
- *     sets `collections.<name>.enabled: false` in `retypeset.config.yaml`.
+ *     sets `collections.<name>.enabled: false` in `shiori.config.yaml`.
  *
  *   - Dynamic collections: every direct child folder of
  *     `<projectRoot>/content/` that is NOT a built-in, NOT prefixed with `_`
@@ -36,7 +36,7 @@ import yaml from 'yaml'
 export const BUILT_IN_COLLECTIONS = ['posts', 'notes', 'journals'] as const
 export type BuiltInCollection = typeof BUILT_IN_COLLECTIONS[number]
 
-const URL_SAFE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9-]*$/
+const URL_SAFE_NAME = /^[a-z0-9][a-z0-9-]*$/i
 
 export interface CollectionDiscovery {
   /** Enabled built-in collections, in canonical order. */
@@ -51,39 +51,59 @@ interface RawCollectionConfig {
   enabled?: boolean
 }
 
-function readCollectionsSection(
+export const PRIMARY_CONFIG_FILENAME = 'shiori.config.yaml'
+export const LEGACY_CONFIG_FILENAME = 'retypeset.config.yaml'
+
+export interface ResolvedConfigFile {
+  path: string | null
+  isLegacyFallback: boolean
+}
+
+export function resolveUserConfigFile(
   projectRoot: string,
   userConfigPath?: string,
-): Record<string, RawCollectionConfig> {
-  const candidates: string[] = []
-
+): ResolvedConfigFile {
   if (userConfigPath) {
     const abs = isAbsolute(userConfigPath)
       ? userConfigPath
       : resolvePath(projectRoot, userConfigPath)
-    candidates.push(abs)
-  }
-  else {
-    candidates.push(resolvePath(projectRoot, 'retypeset.config.yaml'))
-  }
-
-  for (const candidate of candidates) {
-    if (!existsSync(candidate))
-      continue
-
-    try {
-      const parsed = yaml.parse(readFileSync(candidate, 'utf-8')) as
-        | { collections?: Record<string, RawCollectionConfig> }
-        | undefined
-      return parsed?.collections ?? {}
-    }
-    catch {
-      // Malformed YAML — fall through to defaults.
-      return {}
+    return {
+      path: existsSync(abs) ? abs : null,
+      isLegacyFallback: false,
     }
   }
 
-  return {}
+  const primaryPath = resolvePath(projectRoot, PRIMARY_CONFIG_FILENAME)
+  if (existsSync(primaryPath)) {
+    return { path: primaryPath, isLegacyFallback: false }
+  }
+
+  const legacyPath = resolvePath(projectRoot, LEGACY_CONFIG_FILENAME)
+  if (existsSync(legacyPath)) {
+    return { path: legacyPath, isLegacyFallback: true }
+  }
+
+  return { path: null, isLegacyFallback: false }
+}
+
+function readCollectionsSection(
+  projectRoot: string,
+  userConfigPath?: string,
+): Record<string, RawCollectionConfig> {
+  const { path } = resolveUserConfigFile(projectRoot, userConfigPath)
+  if (!path)
+    return {}
+
+  try {
+    const parsed = yaml.parse(readFileSync(path, 'utf-8')) as
+      | { collections?: Record<string, RawCollectionConfig> }
+      | undefined
+    return parsed?.collections ?? {}
+  }
+  catch {
+    // Malformed YAML — fall through to defaults.
+    return {}
+  }
 }
 
 function isEnabled(
@@ -103,7 +123,7 @@ function isEnabled(
  * Walk `<projectRoot>/content/` and resolve which collections are active.
  *
  * @param projectRoot Consumer project root (or theme root in standalone mode).
- * @param userConfigPath Optional explicit path to `retypeset.config.yaml`.
+ * @param userConfigPath Optional explicit path to `shiori.config.yaml`.
  */
 export function discoverCollections(
   projectRoot: string,

@@ -13,7 +13,7 @@ try {
   execSync('git remote get-url upstream', { stdio: 'ignore' })
 }
 catch {
-  execSync('git remote add upstream https://github.com/radishzzz/astro-theme-retypeset.git', { stdio: 'inherit' })
+  execSync('git remote add upstream https://github.com/lifeodyssey/astro-theme-shiori.git', { stdio: 'inherit' })
 }
 
 // Update theme from upstream repository

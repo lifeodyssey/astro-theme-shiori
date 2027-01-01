@@ -67,10 +67,10 @@ poems:
       title: Hope is the thing with feathers
       author: Emily Dickinson
       lines:
-        - "Hope is the thing with feathers —"
-        - "That perches in the soul —"
+        - Hope is the thing with feathers —
+        - That perches in the soul —
         - And sings the tune without the words —
-        - "And never stops — at all —"
+        - And never stops — at all —
     - id: en-blake-auguries-of-innocence
       title: Auguries of Innocence
       author: William Blake
@@ -94,7 +94,7 @@ poems:
 
   ja:
     - id: ja-tenchitenno-akinotano
-      title: 百人一首 #1
+      title: 百人一首 # 1
       author: 天智天皇
       lines:
         - 秋の田の
@@ -103,7 +103,7 @@ poems:
         - わが衣手は
         - 露にぬれつつ
     - id: ja-jitotenno-haruwasugite
-      title: 百人一首 #2
+      title: 百人一首 # 2
       author: 持統天皇
       lines:
         - 春過ぎて
@@ -112,7 +112,7 @@ poems:
         - 衣ほすてふ
         - 天の香具山
     - id: ja-yamabenoakahito-tagonoura
-      title: 百人一首 #4
+      title: 百人一首 # 4
       author: 山部赤人
       lines:
         - 田子の浦に
@@ -121,7 +121,7 @@ poems:
         - 富士の高嶺に
         - 雪は降りつつ
     - id: ja-sarumaru-okuyamani
-      title: 百人一首 #5
+      title: 百人一首 # 5
       author: 猿丸大夫
       lines:
         - 奥山に
@@ -130,7 +130,7 @@ poems:
         - 声きく時ぞ
         - 秋はかなしき
     - id: ja-narihira-chihayaburu
-      title: 百人一首 #17
+      title: 百人一首 # 17
       author: 在原業平朝臣
       lines:
         - ちはやぶる
@@ -139,7 +139,7 @@ poems:
         - からくれなゐに
         - 水くくるとは
     - id: ja-komachi-hananoiro
-      title: 百人一首 #9
+      title: 百人一首 # 9
       author: 小野小町
       lines:
         - 花の色は
@@ -148,7 +148,7 @@ poems:
         - わが身世にふる
         - ながめせしまに
     - id: ja-murasaki-meguriaite
-      title: 百人一首 #57
+      title: 百人一首 # 57
       author: 紫式部
       lines:
         - めぐりあひて
@@ -157,7 +157,7 @@ poems:
         - 雲がくれにし
         - 夜半の月かな
     - id: ja-tsurayuki-hitohaisa
-      title: 百人一首 #35
+      title: 百人一首 # 35
       author: 紀貫之
       lines:
         - 人はいさ

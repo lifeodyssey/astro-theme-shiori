@@ -9,7 +9,7 @@ import process from 'node:process'
 import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 import {
   collectReferencedFeedImages,
   generateFeedImagesVirtualModule,
@@ -35,7 +35,7 @@ const TINY_PNG_BLUE = Buffer.from(
 const TINY_PNG = TINY_PNG_RED
 
 test('collectReferencedFeedImages returns empty manifest when posts only use external URLs', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-empty-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-feed-empty-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   await mkdir(join(root, 'content/posts/legacy.assets'), { recursive: true })
@@ -69,7 +69,7 @@ test('collectReferencedFeedImages returns empty manifest when posts only use ext
 })
 
 test('collectReferencedFeedImages respects draft filtering, top-25 per-locale limit, base-language inference, and syntax types', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-rules-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-feed-rules-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   await mkdir(join(root, 'content/posts/_images'), { recursive: true })
@@ -164,7 +164,7 @@ test('collectReferencedFeedImages respects draft filtering, top-25 per-locale li
 })
 
 test('collectReferencedFeedImages blocks path traversal and symlinks escaping content/posts/', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-traversal-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-feed-traversal-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   await mkdir(join(root, 'content/posts/_images'), { recursive: true })
@@ -195,8 +195,8 @@ test('collectReferencedFeedImages blocks path traversal and symlinks escaping co
   assert.deepEqual(entries, [])
 })
 
-test('integration plugin resolves virtual:retypeset/feed-images and invalidates on dev edits', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-feed-plugin-'))
+test('integration plugin resolves virtual:shiori/feed-images and invalidates on dev edits', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'shiori-feed-plugin-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   await mkdir(join(root, 'content/posts'), { recursive: true })
@@ -207,7 +207,7 @@ test('integration plugin resolves virtual:retypeset/feed-images and invalidates 
     '---\ntitle: Dev Post\npublished: 2026-06-01\n---\nNo images yet.\n',
   )
 
-  const hook = retypeset().hooks['astro:config:setup']!
+  const hook = shiori().hooks['astro:config:setup']!
   type HookContext = Parameters<typeof hook>[0]
   const config = { root: pathToFileURL(`${root}/`) } as AstroConfig
   let update: Parameters<HookContext['updateConfig']>[0] | undefined
@@ -228,11 +228,11 @@ test('integration plugin resolves virtual:retypeset/feed-images and invalidates 
     load?: (id: string) => string | null
     configureServer?: (server: unknown) => void
   }>
-  const plugin = plugins.find(p => p?.name === 'retypeset-config-loader')
+  const plugin = plugins.find(p => p?.name === 'shiori-config-loader')
   assert.ok(plugin?.resolveId && plugin?.load && plugin?.configureServer)
 
-  const resolvedId = plugin.resolveId('virtual:retypeset/feed-images')
-  assert.equal(resolvedId, '\0virtual:retypeset/feed-images')
+  const resolvedId = plugin.resolveId('virtual:shiori/feed-images')
+  assert.equal(resolvedId, '\0virtual:shiori/feed-images')
 
   // Initial load: no local images referenced
   const initialCode = plugin.load(resolvedId!) ?? ''
@@ -295,7 +295,7 @@ test('Astro fixture build emits only referenced feed images into dist/_astro/ an
   )
   await writeFile(
     join(fixtureRoot, 'astro.config.mjs'),
-    `import retypeset from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'integration.ts')).href)}\nexport default { integrations: [retypeset({ ogCacheDir: false })] }\n`,
+    `import shiori from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'integration.ts')).href)}\nexport default { integrations: [shiori({ ogCacheDir: false })] }\n`,
   )
 
   // Referenced local images and an unreferenced sibling image (all with distinct bytes)

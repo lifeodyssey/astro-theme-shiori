@@ -14,10 +14,10 @@ const repoRoot = fileURLToPath(new URL('../', import.meta.url))
 const integrationUrl = new URL('../integration.ts', import.meta.url).href
 
 async function buildCommentFixture(t: TestContext, configYaml: string) {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-comment-providers-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-comment-providers-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const fixturePagePath = join(tempDir, 'comment-fixture.astro')
   const outDir = join(tempDir, 'dist')
@@ -40,11 +40,11 @@ async function buildCommentFixture(t: TestContext, configYaml: string) {
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(integrationUrl)}`,
+      `import shiori from ${JSON.stringify(integrationUrl)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
       '  integrations: [',
-      `    retypeset({ config: ${JSON.stringify(configPath)} }),`,
+      `    shiori({ config: ${JSON.stringify(configPath)} }),`,
       '    {',
       '      name: \'comment-fixture-route\',',
       '      hooks: {',

@@ -37,10 +37,10 @@ const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url))
 const INTEGRATION_URL = new URL('../integration.ts', import.meta.url).href
 
 async function buildThemeWithConfig(t: TestContext, configYaml: string) {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-ai-search-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-ai-search-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const outDir = join(tempDir, 'dist')
 
@@ -48,10 +48,10 @@ async function buildThemeWithConfig(t: TestContext, configYaml: string) {
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(INTEGRATION_URL)}`,
+      `import shiori from ${JSON.stringify(INTEGRATION_URL)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
-      `  integrations: [retypeset({ config: ${JSON.stringify(configPath)}, ogCacheDir: false })],`,
+      `  integrations: [shiori({ config: ${JSON.stringify(configPath)}, ogCacheDir: false })],`,
       '}',
       '',
     ].join('\n'),

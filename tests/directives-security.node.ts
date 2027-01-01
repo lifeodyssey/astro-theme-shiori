@@ -140,16 +140,16 @@ test('rejects invalid schemes, hosts, and malformed IDs in leaf directives', asy
 
 test('renders valid leaf directives with preserved DOM structure, classes, SVG icons, and ARIA attributes', async () => {
   // GitHub
-  const ghHtml = await renderMarkdown('::github{repo="lifeodyssey/retypeset-odyssey"}')
+  const ghHtml = await renderMarkdown('::github{repo="lifeodyssey/astro-theme-shiori"}')
   const ghRoot = parse(ghHtml)
   const card = ghRoot.querySelector('a.no-heti.gc-container')
   assert.ok(card, 'github card anchor must render')
-  assert.equal(card.getAttribute('href'), 'https://github.com/lifeodyssey/retypeset-odyssey')
+  assert.equal(card.getAttribute('href'), 'https://github.com/lifeodyssey/astro-theme-shiori')
   assert.equal(card.getAttribute('target'), '_blank')
   assert.equal(card.getAttribute('rel'), 'noopener noreferrer')
-  assert.equal(card.getAttribute('data-repo'), 'lifeodyssey/retypeset-odyssey')
-  assert.equal(card.querySelector('.gc-repo-title')?.textContent, 'lifeodyssey/retypeset-odyssey')
-  assert.equal(card.querySelector('.gc-repo-title strong')?.textContent, 'retypeset-odyssey')
+  assert.equal(card.getAttribute('data-repo'), 'lifeodyssey/astro-theme-shiori')
+  assert.equal(card.querySelector('.gc-repo-title')?.textContent, 'lifeodyssey/astro-theme-shiori')
+  assert.equal(card.querySelector('.gc-repo-title strong')?.textContent, 'astro-theme-shiori')
   assert.equal(card.querySelector('.gc-repo-description')?.textContent, 'Loading repository data...')
   assert.equal(card.querySelectorAll('svg').length, 4)
   const starsCount = card.querySelector('.gc-stars-count')

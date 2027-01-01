@@ -1,7 +1,7 @@
 ---
 import type { MarkdownHeading } from 'astro'
+import SearchIcon from '@/assets/icons/search-icon.svg'
 import TocIcon from '@/assets/icons/toc-icon.svg'
-import TopIcon from '@/assets/icons/top-icon.svg'
 import { getUI } from '@/i18n/ui'
 import { getPageInfo } from '@/utils/page'
 
@@ -11,469 +11,287 @@ interface Props {
 
 const { currentLang } = getPageInfo(Astro.url.pathname)
 const currentUI = getUI(currentLang)
-const tocLabel = currentUI.toc
-const backToTopLabel = currentUI.ariaBackToTop
-const closeLabel = currentUI.ariaClose
-
 const { headings = [] } = Astro.props
 const filteredHeadings = headings.filter(heading =>
-  heading.depth >= 1
-  && heading.depth <= 6
-  && heading.text.trim().length > 0
-  && heading.slug.trim().length > 0,
+  heading.depth >= 1 && heading.depth <= 6 && heading.text.trim() && heading.slug.trim(),
 )
 const minDepth = filteredHeadings.reduce((min, heading) => Math.min(min, heading.depth), 7)
-const normalizedHeadings = filteredHeadings.map(heading => ({
-  ...heading,
-  tocDepth: heading.depth - minDepth,
-}))
+const findLabel = currentLang === 'zh' ? '查找本文' : currentLang === 'ja' ? 'この記事を検索' : 'Find in this article'
 ---
 
 {filteredHeadings.length > 0 && (
-  <>
-    {/* TOC Container */}
-    <div
-      id="toc-container"
-      data-pagefind-ignore
-      class="mb-6 border border-secondary/15 rounded-md bg-secondary/4 transition-colors shell-xl:(fixed left-6 top-20 mb-0 w-44 rounded-none border-none bg-transparent) shell-2xl:(left-[max(2rem,calc(50vw-47rem))] w-48)"
-    >
-      {/* TOC Disclosure Button */}
-      <button
-        type="button"
-        id="toc-toggle"
-        aria-controls="toc-accordion-wrapper"
-        aria-expanded="false"
-        aria-label={tocLabel}
-        class="h-11 w-full flex cursor-pointer items-center justify-between rounded-md px-3.5 text-3.5 c-primary/90 transition-colors shell-xl:(h-10 w-auto justify-start rounded px-0 c-muted ease-out hover:c-primary) hover:c-primary"
-      >
-        {/* Title + Icon on < xl */}
-        <span id="toc-mobile-text" class="flex items-center gap-2 font-semibold shell-xl:hidden">
-          <TocIcon aria-hidden="true" class="aspect-square w-3.8 shrink-0 c-secondary/80" fill="currentColor" />
-          <span>{tocLabel}</span>
-        </span>
-
-        {/* Expand/Collapse Chevron on < xl */}
-        <svg
-          id="toc-chevron"
-          aria-hidden="true"
-          viewBox="0 0 16 16"
-          fill="none"
-          class="h-4 w-4 shrink-0 c-secondary/70 transition-transform duration-200 shell-xl:hidden"
-        >
-          <path
-            d="M4 6l4 4 4-4"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
+  <div id="reading-toc-dock" data-pagefind-ignore class="no-heti">
+    <details id="toc-container" data-pagefind-ignore>
+      <summary id="toc-toggle" aria-controls="toc-accordion-content">
+        <TocIcon class="toc-icon" aria-hidden="true" fill="currentColor" />
+        <span class="toc-label">{currentUI.toc}</span>
+        <span id="toc-current-section">{filteredHeadings[0].text}</span>
+        <svg class="toc-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
         </svg>
-
-        {/* Icon + Heading on xl+ */}
-        <span class="hidden items-center gap-2 shell-xl:inline-flex">
-          <TocIcon
-            id="toc-desktop-icon"
-            aria-hidden="true"
-            class="aspect-square w-4 shrink-0 origin-center active:scale-90!"
-            fill="currentColor"
-          />
-          <span class="text-3.2 font-medium tracking-wide">{tocLabel}</span>
-        </span>
-      </button>
-
-      {/* Expandable Content Wrapper with Accordion Animation */}
-      <div id="toc-accordion-wrapper">
-        <nav
-          id="toc-accordion-content"
-          aria-label={tocLabel}
-        >
-          {/* TOC List */}
-          <ul id="toc-links-list">
-            {normalizedHeadings.map((heading) => {
-              const depth = heading.tocDepth
-              return (
-                <li
-                  class:list={{
-                    'ml-0': depth === 0,
-                    'ml-3': depth === 1,
-                    'ml-6': depth === 2,
-                    'ml-9': depth === 3,
-                    'ml-12': depth === 4,
-                    'ml-15': depth >= 5,
-                  }}
-                >
-                  <a
-                    href={`#${heading.slug}`}
-                    class:list={[
-                      { 'no-heti toc-links-h2': depth === 0 },
-                      { 'no-heti toc-links-h3': depth === 1 },
-                      { 'no-heti toc-links-h4': depth === 2 },
-                      { 'no-heti toc-links-h5': depth === 3 },
-                      { 'no-heti toc-links-h6': depth >= 4 },
-                    ]}
-                  >
-                    {heading.text}
-                  </a>
-                </li>
-              )
-            })}
-          </ul>
-        </nav>
-      </div>
-    </div>
-
-    {/* Lightweight Floating TOC & Back-to-Top Controls on < xl */}
-    <div
-      id="floating-reading-controls"
-      data-pagefind-ignore
-      class="pointer-events-none fixed bottom-5 right-4 z-40 flex flex-col translate-y-2 items-end gap-2 op-0 transition-all duration-200 shell-xl:hidden"
-      inert
-      hidden
-    >
-      <div
-        id="floating-toc-panel"
-        class="hidden max-h-[55vh] w-[min(18rem,calc(100vw-2rem))] overflow-y-auto border border-secondary/15 rounded-md bg-background/98 p-3.5 shadow-lg backdrop-blur-sm"
-        role="region"
-        aria-label={tocLabel}
-      >
-        <div class="mb-2 flex items-center justify-between border-b border-secondary/10 pb-2">
-          <span class="text-3.2 c-primary font-semibold">{tocLabel}</span>
-          <button
-            id="floating-toc-close"
-            type="button"
-            class="h-6 w-6 flex items-center justify-center rounded text-4 c-secondary leading-none hover:c-primary"
-            aria-label={closeLabel}
-          >
-            ×
-          </button>
-        </div>
-        <ul class="m-0 list-none p-0 space-y-1.5">
-          {normalizedHeadings.map((heading) => {
-            const depth = heading.tocDepth
-            return (
-              <li
-                class:list={{
-                  'ml-0': depth === 0,
-                  'ml-3': depth === 1,
-                  'ml-6': depth >= 2,
-                }}
-              >
-                <a
-                  href={`#${heading.slug}`}
-                  class="no-heti floating-toc-link min-h-6 flex items-center py-1 text-3.3 c-secondary/85 leading-snug no-underline transition-colors hover:c-primary"
-                >
-                  {heading.text}
-                </a>
-              </li>
-            )
-          })}
+      </summary>
+      <nav id="toc-accordion-content" aria-label={currentUI.toc}>
+        <ul id="toc-links-list">
+          {filteredHeadings.map(heading => (
+            <li style={`--toc-depth: ${heading.depth - minDepth}`}>
+              <a href={`#${heading.slug}`} class="toc-link">{heading.text}</a>
+            </li>
+          ))}
         </ul>
-      </div>
-
-      <div class="flex flex-col gap-2">
-        <button
-          id="floating-toc-trigger"
-          type="button"
-          class="h-10 w-10 flex items-center justify-center border border-secondary/15 rounded-full bg-background/95 c-secondary shadow-sm backdrop-blur-sm transition-colors hover:(border-primary/30 c-primary)"
-          aria-label={tocLabel}
-          aria-expanded="false"
-          aria-controls="floating-toc-panel"
-        >
-          <TocIcon aria-hidden="true" class="h-4 w-4" fill="currentColor" />
-        </button>
-
-        <button
-          id="floating-top-trigger"
-          type="button"
-          class="h-10 w-10 flex items-center justify-center border border-secondary/15 rounded-full bg-background/95 c-secondary shadow-sm backdrop-blur-sm transition-colors hover:(border-primary/30 c-primary)"
-          aria-label={backToTopLabel}
-        >
-          <TopIcon aria-hidden="true" class="h-4 w-4" fill="currentColor" />
-        </button>
-      </div>
-    </div>
-  </>
+      </nav>
+    </details>
+    <button type="button" data-article-find-open data-article-find-reopen hidden aria-label={findLabel} class="toc-find">
+      <SearchIcon class="toc-icon" aria-hidden="true" fill="currentColor" />
+    </button>
+  </div>
 )}
 
-<!-- Override heti default styles  >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> -->
 <style>
-#toc-toggle:focus-visible {
-  outline: 1.5px solid oklch(var(--un-preset-theme-colors-primary));
-  outline-offset: 2px;
+#reading-toc-dock {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 40;
+  display: flex;
+  align-items: stretch;
+  height: calc(var(--book-dock-height) + var(--book-toc-bottom));
+  padding: 0 clamp(1.125rem, 5.5vw, 1.875rem) var(--book-toc-bottom);
+  background: var(--book-paper);
+  color: var(--book-sub);
+  border-top: 1px solid var(--book-line);
+  font: 400 .875rem/1.6 var(--font-ui);
 }
-#toc-toggle[aria-expanded='true'] #toc-chevron {
-  transform: rotate(180deg);
+#toc-container { flex: 1; min-width: 0; }
+#toc-toggle {
+  container: reading-toc-toggle / inline-size;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: .625rem;
+  min-height: calc(var(--book-dock-height) - 1px);
+  padding: .25rem 0;
+  list-style: none;
+  cursor: pointer;
+  color: var(--book-ink);
 }
-#toc-links-list {
-  --at-apply: 'mb-2.5 mt-0.5 list-none pl-0 shell-xl:(mb-1 mt-1 space-y-0.5) space-y-0.5';
-  scroll-target-group: auto;
+#toc-toggle::-webkit-details-marker { display: none; }
+#toc-toggle::before { display: none; }
+#toc-toggle::marker { content: ''; }
+.toc-icon { width: 1.25rem; height: 1.25rem; flex-shrink: 0; }
+.toc-label { flex-shrink: 0; }
+#toc-current-section {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--book-sub);
+  font-size: .8125rem;
 }
-a:target-current {
-  --at-apply: 'shell-xl:(c-primary font-medium)';
+@container reading-toc-toggle (max-width: 10rem) {
+  .toc-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
-.toc-links-h2, .toc-links-h3, .toc-links-h4, .toc-links-h5, .toc-links-h6 {
-  --at-apply: 'min-h-6 flex items-center py-0.75 text-balance text-sm leading-snug font-normal no-underline after:bottom-0.15em shell-xl:(text-3.2 c-muted hover:c-primary hover:font-medium)';
-  transition: color 0.15s ease-out, font-weight 0.15s ease-out;
-}
-
-/* Overflow and Scrollbar */
+.toc-chevron { width: 1rem; height: 1rem; flex-shrink: 0; margin-left: auto; transition: transform var(--book-duration) var(--book-ease); }
+#toc-container[open] .toc-chevron { transform: rotate(180deg); }
 #toc-accordion-content {
-  --at-apply: 'max-h-59 overflow-hidden px-3.5 shell-xl:(max-h-[calc(100vh-14rem)] overflow-y-auto px-0 pr-2 scrollbar-hidden)';
+  position: absolute;
+  bottom: calc(100% + .75rem);
+  left: clamp(1.125rem, 5.5vw, 1.875rem);
+  right: clamp(1.125rem, 5.5vw, 1.875rem);
+  max-height: min(60dvh, 32rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: oklch(var(--un-preset-theme-colors-secondary) / 0.15) transparent;
+  scrollbar-color: var(--book-sub) transparent;
+  border: 1px solid var(--book-border);
+  border-radius: 3px;
+  background: var(--book-panel);
+  padding: .75rem 1rem;
+  box-shadow: var(--book-shadow);
 }
-#toc-accordion-content::-webkit-scrollbar {
-  --at-apply: 'hidden';
+#toc-links-list { margin: 0; padding: 0; list-style: none; }
+#toc-links-list li { margin: 0; padding-left: calc(min(var(--toc-depth), 3) * .75rem); }
+.toc-link {
+  display: flex;
+  align-items: center;
+  min-height: var(--book-hit);
+  padding-block: .375rem;
+  color: var(--book-sub);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  transition: color var(--book-duration) var(--book-ease);
 }
-
-/* Accordion Open and Collapsed States */
-#toc-accordion-wrapper {
-  --at-apply: 'grid rows-[0fr] shell-xl:rows-[1fr]';
-  transition: grid-template-rows 0.25s ease-in-out;
+.toc-link[aria-current="location"] { color: var(--book-tone); }
+@media (hover: hover) and (pointer: fine) {
+  .toc-link:hover { color: var(--book-tone); }
 }
-#toc-accordion-wrapper[data-open='true'],
-#toc-toggle[aria-expanded='true'] ~ #toc-accordion-wrapper {
-  --at-apply: 'rows-[1fr] border-t border-secondary/10 pt-2 shell-xl:(border-t-0 pt-0)';
-  visibility: visible;
+#toc-toggle, .toc-find, .toc-link { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.toc-find {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--book-hit);
+  min-height: var(--book-hit);
+  margin-left: .5rem;
+  cursor: pointer;
+  color: var(--book-tone);
 }
-#toc-accordion-wrapper[data-open='false'] {
-  --at-apply: 'rows-[0fr]';
-  visibility: hidden;
+.toc-find[hidden] { display: none; }
+@media (min-width: 38.8125em) {
+  @container page-shell (min-width: calc(38.8125rem - 20px)) {
+    #reading-toc-dock { position: static; display: block; height: auto; padding: 0; margin-bottom: 2rem; border-block: 1px solid var(--book-line); }
+    #toc-toggle { container: none; width: fit-content; }
+    #toc-accordion-content { position: static; max-height: 24rem; border: 0; border-radius: 0; padding: .5rem 0; background: transparent; box-shadow: none; }
+    #toc-current-section, .toc-find { display: none; }
+  }
 }
-#toc-accordion-wrapper[data-open='true'] #toc-accordion-content,
-#toc-toggle[aria-expanded='true'] ~ #toc-accordion-wrapper #toc-accordion-content {
-  --at-apply: 'overflow-y-auto';
+@media (min-width: 80em) {
+  @container page-shell (min-width: calc(80rem - 20px)) {
+    #reading-toc-dock { position: fixed; inset: 5rem auto auto max(1.5rem, calc(50vw - 40rem)); width: 11rem; border: 0; margin: 0; }
+    #toc-toggle { min-height: var(--book-hit); padding: 0; }
+    #toc-accordion-content { max-height: calc(100dvh - 12rem); padding-right: .375rem; }
+    .toc-link { min-height: 2rem; padding-block: .375rem; font-size: .8125rem; }
+  }
 }
-#toc-accordion-wrapper[data-open='false'] #toc-accordion-content {
-  --at-apply: 'overflow-hidden';
-}
-
-#floating-reading-controls[hidden] {
-  display: none;
-}
-
+:global(html.reduce-motion) .toc-chevron, :global(html.reduce-motion) .toc-link { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  #toc-accordion-wrapper {
-    transition: none;
-  }
-  #toc-chevron {
-    transition: none;
-  }
-  #floating-reading-controls {
-    transition: none;
-  }
+  .toc-chevron, .toc-link { transition: none; }
 }
 </style>
 
 <script>
-const isXlMedia = window.matchMedia('(min-width: 80em)')
+const DESKTOP_TOC_EM = 80
+const INLINE_TOC_EM = 38.8125
 const SHELL_SCROLLBAR_ALLOWANCE_PX = 20
+const ACTIVE_HEADING_OFFSET_PX = 128
+let cleanupPage = () => {}
 
-let ticking = false
-let lastLink: Element | null = null
-let currentTocToggle: HTMLButtonElement | null = null
-let currentTocWrapper: HTMLElement | null = null
-let lastDesktopTocActive: boolean | null = null
-let rootResizeObserver: ResizeObserver | null = null
-
-function isDesktopTocActive(): boolean {
-  if (!isXlMedia.matches) {
-    return false
-  }
-  const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-  const containerWidth = document.documentElement.getBoundingClientRect().width
-  return containerWidth >= 80 * rootFontSize - SHELL_SCROLLBAR_ALLOWANCE_PX
-}
-
-function setTocOpen(isOpen: boolean) {
-  if (!currentTocToggle || !currentTocWrapper) {
+function setupToc() {
+  cleanupPage()
+  const disclosure = document.getElementById('toc-container')
+  const toggle = document.getElementById('toc-toggle')
+  const panel = document.getElementById('toc-accordion-content')
+  const currentSection = document.getElementById('toc-current-section')
+  if (!(disclosure instanceof HTMLDetailsElement) || !toggle || !panel) {
     return
   }
 
-  currentTocToggle.setAttribute('aria-expanded', String(isOpen))
-  currentTocWrapper.dataset.open = String(isOpen)
-  currentTocWrapper.inert = !isOpen
-}
-
-function handleTocToggleClick() {
-  if (!currentTocToggle) {
-    return
+  const owner = new AbortController()
+  const links = Array.from(panel.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'))
+  const sections = links.map(link => ({ link, heading: document.getElementById(decodeURIComponent(link.hash.slice(1))) })).filter(item => item.heading)
+  const desktopQuery = matchMedia(`(min-width: ${DESKTOP_TOC_EM}em)`)
+  const inlineQuery = matchMedia(`(min-width: ${INLINE_TOC_EM}em)`)
+  let mode = ''
+  let frame = 0
+  let lastActive: HTMLAnchorElement | undefined
+  const getMode = () => {
+    const rootSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    const width = document.documentElement.getBoundingClientRect().width
+    if (desktopQuery.matches && width >= DESKTOP_TOC_EM * rootSize - SHELL_SCROLLBAR_ALLOWANCE_PX) {
+      return 'rail'
+    }
+    return inlineQuery.matches && width >= INLINE_TOC_EM * rootSize - SHELL_SCROLLBAR_ALLOWANCE_PX ? 'inline' : 'dock'
   }
-
-  const isExpanded = currentTocToggle.getAttribute('aria-expanded') === 'true'
-  setTocOpen(!isExpanded)
-}
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    || document.documentElement.classList.contains('reduce-motion')
-}
-
-function syncDesktopTocMode() {
-  const active = isDesktopTocActive()
-  if (active !== lastDesktopTocActive) {
-    lastDesktopTocActive = active
-    setTocOpen(active)
-  }
-  syncFloatingReadingControls()
-}
-
-// Toggle floating reading controls visibility on < xl
-function syncFloatingReadingControls() {
-  const controls = document.getElementById('floating-reading-controls')
-  if (!controls) {
-    return
-  }
-
-  const show = !isDesktopTocActive() && window.scrollY > 260
-  controls.inert = !show
-  controls.hidden = !show
-  controls.classList.toggle('op-100', show)
-  controls.classList.toggle('op-0', !show)
-  controls.classList.toggle('translate-y-0', show)
-  controls.classList.toggle('translate-y-2', !show)
-  controls.classList.toggle('pointer-events-auto', show)
-  controls.classList.toggle('pointer-events-none', !show)
-  if (!show) {
-    closeFloatingToc(false)
-  }
-}
-
-// Find and scroll to the active link on xl+
-function scrollToActiveLink() {
-  const tocList = document.getElementById('toc-links-list')
-  if (tocList && isDesktopTocActive() && CSS.supports('selector(:target-current)')) {
-    const activeLink = tocList.querySelector('a:target-current')
-    if (activeLink && activeLink !== lastLink) {
-      activeLink.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'nearest' })
-      lastLink = activeLink
+  const syncMode = () => {
+    const next = getMode()
+    if (next !== mode) {
+      const focusedInside = panel.contains(document.activeElement)
+      mode = next
+      disclosure.open = mode === 'rail'
+      if (focusedInside && !disclosure.open) {
+        toggle.focus({ preventScroll: true })
+      }
     }
   }
-
-  syncFloatingReadingControls()
-
-  ticking = false
-}
-
-function handleScroll() {
-  if (!ticking) {
-    window.requestAnimationFrame(scrollToActiveLink)
-    ticking = true
-  }
-}
-
-function closeFloatingToc(restoreFocus = false) {
-  const controls = document.getElementById('floating-reading-controls')
-  const panel = document.getElementById('floating-toc-panel')
-  const trigger = document.getElementById('floating-toc-trigger')
-  const wasOpen = Boolean(panel && !panel.classList.contains('hidden'))
-
-  if (panel && wasOpen) {
-    panel.classList.add('hidden')
-  }
-  if (trigger) {
-    trigger.setAttribute('aria-expanded', 'false')
-  }
-  if (
-    restoreFocus
-    && wasOpen
-    && trigger instanceof HTMLElement
-    && controls instanceof HTMLElement
-    && !controls.hidden
-    && !controls.inert
-  ) {
-    trigger.focus()
-  }
-}
-
-function toggleFloatingToc() {
-  const panel = document.getElementById('floating-toc-panel')
-  const trigger = document.getElementById('floating-toc-trigger')
-  if (!panel || !trigger) {
-    return
-  }
-  const willOpen = panel.classList.contains('hidden')
-  panel.classList.toggle('hidden', !willOpen)
-  trigger.setAttribute('aria-expanded', String(willOpen))
-  if (willOpen) {
-    const closeBtn = document.getElementById('floating-toc-close')
-    closeBtn?.focus()
-  }
-}
-
-function handleFloatingClick(e: MouseEvent) {
-  const target = e.target as Element | null
-  if (!target) {
-    return
-  }
-  if (target.closest('#floating-toc-trigger')) {
-    e.stopPropagation()
-    toggleFloatingToc()
-    return
-  }
-  if (target.closest('#floating-toc-close')) {
-    closeFloatingToc(true)
-    return
-  }
-  if (target.closest('.floating-toc-link')) {
-    closeFloatingToc(false)
-    return
-  }
-  if (target.closest('#floating-top-trigger')) {
-    closeFloatingToc(false)
-    window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
-    return
-  }
-  if (!target.closest('#floating-toc-panel')) {
-    closeFloatingToc(false)
-  }
-}
-
-function handleFloatingKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    closeFloatingToc(true)
-  }
-}
-
-function cleanupTocInteractions() {
-  document.removeEventListener('scroll', handleScroll)
-  document.removeEventListener('click', handleFloatingClick)
-  document.removeEventListener('keydown', handleFloatingKeydown)
-  currentTocToggle?.removeEventListener('click', handleTocToggleClick)
-  isXlMedia.removeEventListener('change', syncDesktopTocMode)
-  rootResizeObserver?.disconnect()
-  rootResizeObserver = null
-  currentTocToggle = null
-  currentTocWrapper = null
-  lastDesktopTocActive = null
-  lastLink = null
-  ticking = false
-}
-
-function setupTocInteractions() {
-  cleanupTocInteractions()
-
-  const tocToggle = document.getElementById('toc-toggle')
-  const tocWrapper = document.getElementById('toc-accordion-wrapper')
-  if (tocToggle instanceof HTMLButtonElement && tocWrapper instanceof HTMLElement) {
-    currentTocToggle = tocToggle
-    currentTocWrapper = tocWrapper
-    lastDesktopTocActive = isDesktopTocActive()
-    setTocOpen(lastDesktopTocActive)
-    currentTocToggle.addEventListener('click', handleTocToggleClick)
-    isXlMedia.addEventListener('change', syncDesktopTocMode)
-    if (typeof ResizeObserver !== 'undefined') {
-      rootResizeObserver = new ResizeObserver(syncDesktopTocMode)
-      rootResizeObserver.observe(document.documentElement)
+  const syncSection = () => {
+    frame = 0
+    let active = sections[0]
+    for (const section of sections) {
+      if (section.heading!.getBoundingClientRect().top > ACTIVE_HEADING_OFFSET_PX) {
+        break
+      }
+      active = section
+    }
+    if (!active || active.link === lastActive) {
+      return
+    }
+    lastActive?.removeAttribute('aria-current')
+    active.link.setAttribute('aria-current', 'location')
+    lastActive = active.link
+    if (currentSection) {
+      currentSection.textContent = active.link.textContent
+    }
+    if (mode === 'rail' && disclosure.open) {
+      // Only scroll the chapter panel: scrollIntoView would move the article.
+      const item = active.link.getBoundingClientRect()
+      const region = panel.getBoundingClientRect()
+      if (item.top < region.top) {
+        panel.scrollTop -= region.top - item.top
+      }
+      else if (item.bottom > region.bottom) {
+        panel.scrollTop += item.bottom - region.bottom
+      }
     }
   }
-
-  scrollToActiveLink()
-  document.addEventListener('scroll', handleScroll, { passive: true })
-  document.addEventListener('click', handleFloatingClick)
-  document.addEventListener('keydown', handleFloatingKeydown)
+  const onScroll = () => {
+    if (!frame) {
+      frame = requestAnimationFrame(syncSection)
+    }
+  }
+  const close = (restoreFocus = false) => {
+    disclosure.open = false
+    if (restoreFocus) {
+      toggle.focus({ preventScroll: true })
+    }
+  }
+  document.addEventListener('click', (event) => {
+    if (!(event.target instanceof Element) || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    const anchor = event.target.closest<HTMLAnchorElement>('#toc-links-list a')
+    if (anchor) {
+      if (mode !== 'rail') {
+        close()
+      }
+      const heading = document.getElementById(decodeURIComponent(anchor.hash.slice(1)))
+      if (heading) {
+        heading.tabIndex = -1
+        heading.focus({ preventScroll: true })
+      }
+    }
+    else if (mode === 'dock' && !event.target.closest('#reading-toc-dock')) {
+      close()
+    }
+  }, { signal: owner.signal })
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && disclosure.open && (mode === 'dock' || disclosure.contains(document.activeElement))) {
+      close(true)
+      event.preventDefault()
+    }
+  }, { signal: owner.signal })
+  document.addEventListener('scroll', onScroll, { passive: true, signal: owner.signal })
+  desktopQuery.addEventListener('change', syncMode, { signal: owner.signal })
+  inlineQuery.addEventListener('change', syncMode, { signal: owner.signal })
+  const observer = new ResizeObserver(syncMode)
+  observer.observe(document.documentElement)
+  syncMode()
+  syncSection()
+  cleanupPage = () => {
+    owner.abort()
+    observer.disconnect()
+    cancelAnimationFrame(frame)
+    cleanupPage = () => {}
+  }
 }
 
-document.addEventListener('astro:page-load', setupTocInteractions)
-document.addEventListener('astro:before-swap', cleanupTocInteractions)
+document.addEventListener('astro:page-load', setupToc)
+document.addEventListener('astro:before-swap', () => cleanupPage())
 </script>

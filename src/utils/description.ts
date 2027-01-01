@@ -359,7 +359,10 @@ export function getEntryDescription(
   scene: ExcerptScene,
 ): string {
   const lang = (entry.data.lang || defaultLocale) as Language
-  const rawDescription = entry.data.description || ''
+  // A blank author field is missing for lists only; metadata/feed contracts stay unchanged.
+  const rawDescription = scene === 'list'
+    ? ((entry.data.description || '').trim() ? entry.data.description! : '')
+    : entry.data.description || ''
 
   if (rawDescription) {
     // Only truncate for og scene, return full description for other scenes

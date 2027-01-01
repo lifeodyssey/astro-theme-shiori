@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.5.0 - 2027-01-01
+
+### Breaking & Rebrand
+
+- **Renamed theme to Shiori (栞) / `astro-theme-shiori`**:
+  - Renamed package to `astro-theme-shiori`, primary config file to `shiori.config.yaml` (with a read-only deprecated fallback to `retypeset.config.yaml`), virtual modules to `virtual:shiori/*`, env vars to `SHIORI_*` (with `RETYPESET_*` fallback), and window globals to `window.__shiori*`.
+  - Stripped personal blog defaults (`Life Odyssey` / `Zhenjia` / personal URLs and tokens) from theme defaults (`ui.ts`, `default-config.yaml`, `src/config.ts`) and defaulted `site.i18nTitle` to `false` via `src/utils/site-meta.ts` so explicit consumer `site.title` and `site.description` values always win.
+  - Preserved upstream MIT attribution to `radishzzz/astro-theme-retypeset` in `LICENSE` and `README.md`.
+
+### Features
+
+- **Editorial three-page reading redesign, timeline, mobile TOC dock, and in-article find**:
+  - Unified editorial typography, palette, warm paper/dark surfaces, and 44×44px accessible shell action targets across the homepage, timeline, and article reading pages.
+  - Added `/` / `Cmd+F`-friendly in-article find (`ArticleFind`), mobile reading TOC dock, and theme toggle refinements.
+- **Subtractive Navigation API reading-history restoration**:
+  - Rewrote `src/utils/reading-history.ts` and `src/utils/reading-position.ts` with zero writes to `window.history.state`: uses native `navigation.currentEntry.key` + `navigation.traverseTo()` when the Navigation API is present, and degrades to a plain `<a href>` source link without `history.go(delta)` guessing when absent.
+- **Editorial paper-and-vermilion OG cards (`方案 A：白纸红注`) & two-tier `ogImage` override**:
+  - Rebuilt CanvasKit + Sharp OG generation with serif OTF/TTF fonts (`Literata-Variable`, `NotoSerifSC-SemiBold`, `IBMPlexMono-Medium`), configurable right-spine brand wordmark (`og.brandImage` with `site.title` serif fallback), strict bottom-126px safe-zone stepping (`max_content_y <= 472px`), and dynamic folder collection OG generation via `virtual:shiori/dynamic-collections`.
+  - Added validated frontmatter `ogImage` support across posts, notes, journals, and dynamic collections (Tier-1 override with automatic Tier-2 `/og/...png` fallback).
+
 ## 0.4.2 - 2026-12-29
 
 ### Bug Fixes

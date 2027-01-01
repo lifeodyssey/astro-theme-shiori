@@ -30,7 +30,7 @@ export interface ThemeConfig {
     title: string
     // Either a single subtitle for all languages, or a per-language map.
     subtitle: string | Partial<Record<Language, string>>
-    description: string
+    description: string | Partial<Record<Language, string>>
     i18nTitle: boolean
     author: string
     url: string
@@ -143,6 +143,9 @@ export interface ThemeConfig {
       url: string
     }[]
     startYear: number
+  }
+  og?: {
+    brandImage?: string
   }
   preload?: {
     imageHostURL?: string

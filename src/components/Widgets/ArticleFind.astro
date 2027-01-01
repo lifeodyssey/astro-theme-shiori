@@ -1,0 +1,46 @@
+---
+import '@/styles/article-find.css'
+
+interface Props { lang: string }
+const { lang } = Astro.props
+const labels = lang.startsWith('zh')
+  ? { title: '查找本文', close: '关闭', placeholder: '查找一个词或一句话', hint: '↑↓ 选择，回车定位，Esc 关闭' }
+  : lang.startsWith('ja')
+    ? { title: '本文を検索', close: '閉じる', placeholder: '語句や文を検索', hint: '↑↓ 選択、Enter で移動、Esc で閉じる' }
+    : { title: 'Find in this article', close: 'Close', placeholder: 'Find a word or sentence', hint: '↑↓ Select, Enter to jump, Esc to close' }
+---
+
+<section class="article-find no-heti" data-article-find data-lang={lang} data-pagefind-ignore>
+  <button type="button" class="article-find-open" data-article-find-open hidden aria-label={labels.title} aria-haspopup="dialog" aria-controls="article-find-dialog">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg>
+    <span>{labels.title}</span>
+  </button>
+  <dialog id="article-find-dialog" class="article-find-dialog" aria-labelledby="article-find-heading">
+    <div class="article-find-heading">
+      <h2 id="article-find-heading">{labels.title}</h2>
+      <form method="dialog"><button type="submit" aria-label={labels.close}>{labels.close}</button></form>
+    </div>
+    <label class="article-find-label" for="article-find-input">{labels.title}</label>
+    <input id="article-find-input" data-find-input type="search" placeholder={labels.placeholder} autocomplete="off" spellcheck="false" aria-controls="article-find-results" aria-describedby="article-find-status article-find-hint" />
+    <p id="article-find-hint" class="article-find-hint">{labels.hint}</p>
+    <p id="article-find-status" data-find-status role="status" aria-live="polite"></p>
+    <div id="article-find-results" data-find-results></div>
+  </dialog>
+</section>
+
+<script>
+  import { initArticleFind } from '@/utils/article-find'
+
+  let dispose: (() => void) | undefined
+  function setup() {
+    dispose?.()
+    const root = document.querySelector<HTMLElement>('[data-article-find]')
+    dispose = root ? initArticleFind(root) : undefined
+  }
+  document.addEventListener('astro:page-load', setup)
+  document.addEventListener('astro:before-swap', () => {
+    dispose?.()
+    dispose = undefined
+  })
+  setup()
+</script>

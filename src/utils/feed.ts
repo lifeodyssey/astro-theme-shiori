@@ -3,7 +3,7 @@ import type { Language } from '@/i18n/config'
 import { getImage } from 'astro:assets'
 import { Feed } from 'feed'
 import { parse } from 'node-html-parser'
-import { feedImages } from 'virtual:retypeset/feed-images'
+import { feedImages } from 'virtual:shiori/feed-images'
 import { base, defaultLocale, themeConfig } from '@/config'
 import { getPostPath } from '@/i18n/path'
 import { ui } from '@/i18n/ui'
@@ -18,6 +18,7 @@ import {
   sanitizeFeedHtml,
   sanitizeFeedPlainTitle,
 } from '@/utils/feed-markdown'
+import { resolveLocalizedSiteText, resolveSiteTitle } from '@/utils/site-meta'
 
 const { title, description, i18nTitle, url, author } = themeConfig.site
 const { follow } = themeConfig.seo ?? {}
@@ -110,16 +111,18 @@ async function _generateFeed(lang?: Language) {
   const recentPosts = (await getPosts(lang))
     .slice(0, 25)
 
+  const feedLang = (lang ?? defaultLocale) as Language
+
   // Create Feed instance
   const feed = new Feed({
-    title: i18nTitle ? currentUI.title : title,
-    description: i18nTitle ? currentUI.description : description,
+    title: resolveSiteTitle(title, currentUI.title, i18nTitle),
+    description: resolveLocalizedSiteText(description, currentUI.description, feedLang, i18nTitle, true),
     id: siteURL,
     link: siteURL,
     language: lang ?? themeConfig.global.locale,
     copyright: `Copyright © ${new Date().getFullYear()} ${author}`,
     updated: getLatestFeedDate(recentPosts),
-    generator: 'Astro-Theme-Retypeset with Feed for Node.js',
+    generator: 'Astro-Theme-Shiori',
 
     feedLinks: {
       rss: new URL(lang ? `${base}/${lang}/rss.xml` : `${base}/rss.xml`, url).toString(),

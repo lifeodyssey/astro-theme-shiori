@@ -1,16 +1,15 @@
 # Astro Themes Catalog Submission
 
-Materials for submitting `retypeset-odyssey` to <https://astro.build/themes/>.
+Materials for submitting `astro-theme-shiori` to <https://astro.build/themes/>.
 
-**Status (2026-06):** submissions have reopened — the catalog was paused during
-the Astro 6 release, and the portal (<https://portal.astro.build/info>) now just
-asks you to log in via GitHub. The theme already targets Astro 6 (`astro@^6.3.7`),
-so the version blocker is cleared. Remaining before submitting: capture the
-preview screenshots below (the form requires preview images).
+**Status (2027-01):** Ready for submission to the Astro Themes catalog
+(<https://portal.astro.build/info>). The theme targets Astro 7 (`astro@~7.5.3`).
+Remaining before submitting: capture the preview screenshots below (the form
+requires preview images).
 
 ## Theme name
 
-**Retypeset Odyssey**
+**Shiori (栞)**
 
 ## Tagline (one line, ≤80 chars)
 
@@ -18,15 +17,16 @@ A typography-first blog theme with trilingual i18n, MDX, and Cloudflare Pages de
 
 ## Description (full, ~120 words)
 
-Retypeset Odyssey is a typography-first Astro theme for personal blogs that want to
+Shiori is a typography-first Astro theme for personal blogs that want to
 take their reading experience seriously. It ships with i18n support for Chinese,
 English, and Japanese; MDX so you can drop React/Astro components into any post; KaTeX
-for math; Mermaid for diagrams; Pagefind for full-text search; and OG image generation
-out of the box.
+for math; Mermaid for diagrams; Pagefind for full-text search; and editorial OG image
+generation out of the box.
 
-It's distributed as a single npm package that exposes everything through one Astro
-integration. Consumers write a `retypeset.config.yaml` and a 3-line `astro.config.ts` —
-no template forking required. It's a fork of [astro-theme-retypeset](https://github.com/radishzzz/astro-theme-retypeset),
+It's distributed as a single npm package (`astro-theme-shiori`) that exposes everything
+through one Astro integration. Consumers write a `shiori.config.yaml` and a 3-line
+`astro.config.ts` — no template forking required. Originally forked from
+[astro-theme-retypeset](https://github.com/radishzzz/astro-theme-retypeset),
 extended for trilingual content, automatic Hexo `abbrlink` redirects, slash-safe
 URL-encoded tags, and a build pipeline tuned for Cloudflare Pages.
 
@@ -40,7 +40,7 @@ URL-encoded tags, and a build pipeline tuned for Cloudflare Pages.
 ## Tags
 
 `blog`, `i18n`, `multilingual`, `chinese`, `mdx`, `katex`, `mermaid`, `pagefind`,
-`typography`, `cloudflare-pages`, `retypeset`, `hexo-migration`, `llms-txt`, `agent-ready`
+`typography`, `cloudflare-pages`, `shiori`, `hexo-migration`, `llms-txt`, `agent-ready`
 
 ## License
 
@@ -48,14 +48,14 @@ MIT (inherited from upstream radishzzz/astro-theme-retypeset)
 
 ## URLs
 
-- **GitHub**: <https://github.com/lifeodyssey/retypeset-odyssey>
-- **npm**: <https://www.npmjs.com/package/retypeset-odyssey> (pending publish)
+- **GitHub**: <https://github.com/lifeodyssey/astro-theme-shiori>
+- **Starter Template**: <https://github.com/lifeodyssey/shiori-starter>
+- **npm**: <https://www.npmjs.com/package/astro-theme-shiori> (pending publish)
 - **Demo**: <https://zhenjia.dev>
-- **Starter template**: <https://github.com/lifeodyssey/retypeset-starter> (pending creation)
 
 ## Astro version compatibility
 
-- Astro 6.x ✅ (current — depends on `astro@^6.3.7`)
+- Astro 7.x ✅ (current — depends on `astro@~7.5.3`)
 
 ## Author
 

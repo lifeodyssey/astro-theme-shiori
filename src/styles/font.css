@@ -1,3 +1,15 @@
+:root {
+  --font-ui: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-serif-mono-zh: "Literata", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-serif-ja: "Source Serif 4", "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  --font-serif-en: "Iowan Old Style", Georgia, serif;
+  --font-script: "Snell Roundhand", "Snell-Black", "Zapfino", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+html.font-serif:lang(en) { font-family: var(--font-serif-en); }
+html.font-serif:lang(ja) { font-family: var(--font-serif-ja); }
+
 /* Snell Roundhand Static Font */
 @font-face {
   font-family: "Snell-Black";

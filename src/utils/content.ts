@@ -370,24 +370,55 @@ export const getJournals = memoize(_getJournals)
 
 // Tags that indicate science/research content (checked first, highest priority)
 const SCIENCE_TAGS = new Set([
-  'ocean color', 'remote sensing', 'oceanography', 'research',
-  'satellite', 'gis', 'earth observation',
-  'climate', 'environmental science', 'geospatial',
+  'ocean color',
+  'remote sensing',
+  'oceanography',
+  'research',
+  'satellite',
+  'gis',
+  'earth observation',
+  'climate',
+  'environmental science',
+  'geospatial',
 ])
 
 // Tags that indicate technical content
 const TECH_TAGS = new Set([
   // Programming & Development
-  'python', 'java', 'javascript', 'typescript', 'golang', 'rust',
-  'algorithm', 'leetcode', 'data structure',
-  'software engineering', 'programming', 'coding',
+  'python',
+  'java',
+  'javascript',
+  'typescript',
+  'golang',
+  'rust',
+  'algorithm',
+  'leetcode',
+  'data structure',
+  'software engineering',
+  'programming',
+  'coding',
   // AI & Machine Learning
-  'deep learning', 'machine learning', 'tensorflow', 'pytorch',
-  'ai', 'artificial intelligence', 'neural network',
-  'large language model', 'llm', 'agentic ai', 'claude code',
+  'deep learning',
+  'machine learning',
+  'tensorflow',
+  'pytorch',
+  'ai',
+  'artificial intelligence',
+  'neural network',
+  'large language model',
+  'llm',
+  'agentic ai',
+  'claude code',
   // DevOps & Tools
-  'docker', 'kubernetes', 'aws', 'cloud', 'devops',
-  'git', 'linux', 'database', 'sql',
+  'docker',
+  'kubernetes',
+  'aws',
+  'cloud',
+  'devops',
+  'git',
+  'linux',
+  'database',
+  'sql',
 ])
 
 export type PostCategory = 'tech' | 'life' | 'science'
@@ -845,7 +876,8 @@ async function _getPostsGroupByUserCategories(lang?: Language) {
     const categoryList = Array.isArray(categories) ? categories : [categories]
 
     categoryList.forEach((category: string) => {
-      if (!category) return
+      if (!category)
+        return
       let categoryPosts = categoryMap.get(category)
       if (!categoryPosts) {
         categoryPosts = []

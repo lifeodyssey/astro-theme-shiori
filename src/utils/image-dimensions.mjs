@@ -39,12 +39,12 @@ function parseBooleanEnv(value) {
  *
  * Precedence: environment variables > integration option > defaults.
  *
- * Environment variables:
- * - `RETYPESET_IMAGE_DIMENSIONS`: `false`/`0` disables dimension resolution completely
- * - `RETYPESET_IMAGE_DIMENSIONS_CACHE`: cache JSON path (`false`/`0` disables disk cache)
- * - `RETYPESET_IMAGE_DIMENSIONS_OFFLINE`: `true`/`1` enables cache-only offline mode (disables remote probing)
- * - `RETYPESET_IMAGE_DIMENSIONS_REMOTE`: `true`/`1` opts in to remote HTTP(S) probing (defaults to `false`)
- * - `RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS`: positive integer TTL in milliseconds for remote cache entries
+ * Environment variables (`SHIORI_*` primary, `RETYPESET_*` legacy fallback):
+ * - `SHIORI_IMAGE_DIMENSIONS`: `false`/`0` disables dimension resolution completely
+ * - `SHIORI_IMAGE_DIMENSIONS_CACHE`: cache JSON path (`false`/`0` disables disk cache)
+ * - `SHIORI_IMAGE_DIMENSIONS_OFFLINE`: `true`/`1` enables cache-only offline mode (disables remote probing)
+ * - `SHIORI_IMAGE_DIMENSIONS_REMOTE`: `true`/`1` opts in to remote HTTP(S) probing (defaults to `false`)
+ * - `SHIORI_IMAGE_DIMENSIONS_CACHE_TTL_MS`: positive integer TTL in milliseconds for remote cache entries
  *
  * @param {object} [params]
  * @param {Record<string, string | undefined>} [params.env]
@@ -58,7 +58,7 @@ export function resolveImageDimensionsConfig({
 } = {}) {
   const optionObj = typeof option === 'object' && option !== null ? option : {}
 
-  const envEnabled = parseBooleanEnv(env?.RETYPESET_IMAGE_DIMENSIONS)
+  const envEnabled = parseBooleanEnv(env?.SHIORI_IMAGE_DIMENSIONS ?? env?.RETYPESET_IMAGE_DIMENSIONS)
   let enabled = true
   if (envEnabled !== undefined) {
     enabled = envEnabled
@@ -71,7 +71,7 @@ export function resolveImageDimensionsConfig({
   }
 
   let cachePath = resolve(projectRoot, DEFAULT_IMAGE_DIMENSIONS_CACHE)
-  const rawEnvCache = env?.RETYPESET_IMAGE_DIMENSIONS_CACHE?.trim()
+  const rawEnvCache = (env?.SHIORI_IMAGE_DIMENSIONS_CACHE ?? env?.RETYPESET_IMAGE_DIMENSIONS_CACHE)?.trim()
   if (rawEnvCache) {
     const lowered = rawEnvCache.toLowerCase()
     if (lowered === 'false' || lowered === '0') {
@@ -89,8 +89,8 @@ export function resolveImageDimensionsConfig({
     cachePath = isAbsolute(trimmed) ? trimmed : resolve(projectRoot, trimmed)
   }
 
-  const envOffline = parseBooleanEnv(env?.RETYPESET_IMAGE_DIMENSIONS_OFFLINE)
-  const envRemote = parseBooleanEnv(env?.RETYPESET_IMAGE_DIMENSIONS_REMOTE)
+  const envOffline = parseBooleanEnv(env?.SHIORI_IMAGE_DIMENSIONS_OFFLINE ?? env?.RETYPESET_IMAGE_DIMENSIONS_OFFLINE)
+  const envRemote = parseBooleanEnv(env?.SHIORI_IMAGE_DIMENSIONS_REMOTE ?? env?.RETYPESET_IMAGE_DIMENSIONS_REMOTE)
   let remote = false
   if (envOffline === true) {
     remote = false
@@ -110,7 +110,7 @@ export function resolveImageDimensionsConfig({
     ? optionObj.concurrency
     : DEFAULT_REMOTE_CONCURRENCY
 
-  const rawEnvTtl = env?.RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS?.trim()
+  const rawEnvTtl = (env?.SHIORI_IMAGE_DIMENSIONS_CACHE_TTL_MS ?? env?.RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS)?.trim()
   const parsedEnvTtl = rawEnvTtl ? Number(rawEnvTtl) : Number.NaN
   let cacheTtlMs = DEFAULT_REMOTE_CACHE_TTL_MS
   if (Number.isFinite(parsedEnvTtl) && parsedEnvTtl > 0) {
@@ -501,7 +501,7 @@ function parseIpv6Groups(address) {
   if (missing < 1) {
     return null
   }
-  return [...head, ...Array.from({ length: missing }, () => 0), ...tail]
+  return [...head, ...Array.from({ length: missing }).fill(0), ...tail]
 }
 
 /**
@@ -728,7 +728,7 @@ export function createImageDimensionsResolver({
       return
     }
     warnedKeys.add(key)
-    warn(`[retypeset-odyssey] ${message}`)
+    warn(`[astro-theme-shiori] ${message}`)
   }
 
   async function ensureCacheLoaded() {
@@ -956,7 +956,7 @@ export function createImageDimensionsResolver({
     try {
       const headers = {
         'Accept': 'image/*,*/*;q=0.8',
-        'User-Agent': 'retypeset-odyssey-image-dimensions/1.0',
+        'User-Agent': 'astro-theme-shiori-image-dimensions/1.0',
       }
       if (useRange) {
         headers.Range = 'bytes=0-32767'

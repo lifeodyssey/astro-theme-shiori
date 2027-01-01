@@ -17,7 +17,7 @@
  * alphabetically.
  *
  * Where this differs from generate-legacy-redirects.ts: the destination slug
- * here reads frontmatter `slug` first (the field retypeset-odyssey's
+ * here reads frontmatter `slug` first (the field astro-theme-shiori's
  * src/utils/content.ts actually routes on --
  * slugifyPathSegment(post.data.slug || baseId) -- see e.g. buildPostPermalink),
  * falling back to the slugified filename only when `slug` is absent.
@@ -53,7 +53,9 @@ const OWNER_OVERRIDES = {
 
 function slugify(input) {
   return input
-    .normalize('NFKC').trim().toLowerCase()
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
     .replace(/[\s_]+/g, '-')
     .replace(/[^\p{Letter}\p{Number}]+/gu, '-')
     .replace(/-+/g, '-')
@@ -67,9 +69,11 @@ function isLegacyAbbrlink(value) {
 function stripQuotes(value) {
   const trimmed = value.trim()
   const single = trimmed.match(/^'(.*)'$/)
-  if (single) return single[1].trim()
+  if (single)
+    return single[1].trim()
   const double = trimmed.match(/^"(.*)"$/)
-  if (double) return double[1].trim()
+  if (double)
+    return double[1].trim()
   return trimmed
 }
 
@@ -82,25 +86,28 @@ function getField(frontmatter, field) {
   const escaped = field.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const re = new RegExp(`^${escaped}\\s*:[ \\t]*(.*)$`, 'm')
   const match = frontmatter.match(re)
-  if (!match) return ''
+  if (!match)
+    return ''
   return stripQuotes(match[1] ?? '')
 }
 
 function parseBoolean(value) {
-  return /^(true|1|yes)$/i.test(value.trim())
+  return /^(?:true|1|yes)$/i.test(value.trim())
 }
 
 function getBaseId(id) {
   for (const lang of LOCALES) {
     const suffix = `.${lang}`
-    if (id.endsWith(suffix)) return id.slice(0, -suffix.length)
+    if (id.endsWith(suffix))
+      return id.slice(0, -suffix.length)
   }
   return id
 }
 
 function getLangFromId(id) {
   for (const lang of LOCALES) {
-    if (id.endsWith(`.${lang}`)) return lang
+    if (id.endsWith(`.${lang}`))
+      return lang
   }
   return ''
 }
@@ -132,7 +139,8 @@ function legacyAbbrlinksOf(groupEntries) {
   const set = new Set()
   for (const e of groupEntries) {
     const v = e.abbrlink.trim().toLowerCase()
-    if (isLegacyAbbrlink(v)) set.add(v)
+    if (isLegacyAbbrlink(v))
+      set.add(v)
   }
   return [...set].sort()
 }
@@ -148,18 +156,21 @@ const grouped = new Map()
 const skippedDrafts = []
 for (const e of entries) {
   if (e.draft || !e.title.trim()) {
-    if (e.abbrlink && isLegacyAbbrlink(e.abbrlink)) skippedDrafts.push(`${e.collection}:${e.id}:${e.abbrlink}`)
+    if (e.abbrlink && isLegacyAbbrlink(e.abbrlink))
+      skippedDrafts.push(`${e.collection}:${e.id}:${e.abbrlink}`)
     continue
   }
   const key = `${e.collection}:${e.baseId}`
-  if (!grouped.has(key)) grouped.set(key, [])
+  if (!grouped.has(key))
+    grouped.set(key, [])
   grouped.get(key).push(e)
 }
 
 const candidatesByAbbrlink = new Map()
 for (const [key, groupEntries] of grouped) {
   for (const abbrlink of legacyAbbrlinksOf(groupEntries)) {
-    if (!candidatesByAbbrlink.has(abbrlink)) candidatesByAbbrlink.set(abbrlink, new Set())
+    if (!candidatesByAbbrlink.has(abbrlink))
+      candidatesByAbbrlink.set(abbrlink, new Set())
     candidatesByAbbrlink.get(abbrlink).add(key)
   }
 }
@@ -171,15 +182,18 @@ for (const [abbrlink, candidateSet] of candidatesByAbbrlink) {
   let owner = ''
   const override = OWNER_OVERRIDES[abbrlink]
   if (override) {
-    if (candidateSet.has(override)) owner = override
+    if (candidateSet.has(override))
+      owner = override
     else ownershipWarnings.push(`override_miss: ${abbrlink} => ${override} (candidates: ${candidates.join(', ')})`)
   }
   if (!owner) {
     const sorted = [...candidates].sort(compareGroupKeys)
     owner = sorted[0] ?? ''
-    if (sorted.length > 1) ownershipWarnings.push(`owner_inferred: ${abbrlink} => ${owner} (candidates: ${sorted.join(', ')})`)
+    if (sorted.length > 1)
+      ownershipWarnings.push(`owner_inferred: ${abbrlink} => ${owner} (candidates: ${sorted.join(', ')})`)
   }
-  if (owner) owners.set(abbrlink, owner)
+  if (owner)
+    owners.set(abbrlink, owner)
 }
 
 // --- build ABBRLINK_MAP --------------------------------------------------------
@@ -196,9 +210,12 @@ function buildByLang(groupEntries) {
   if (baseEntry) {
     const zhEntry = byLang.zh
     const enEntry = byLang.en
-    if (!zhEntry) byLang.zh = baseEntry
-    if (!enEntry && zhEntry) byLang.en = baseEntry
-    if (!byLang[DEFAULT_LOCALE]) byLang[DEFAULT_LOCALE] = baseEntry
+    if (!zhEntry)
+      byLang.zh = baseEntry
+    if (!enEntry && zhEntry)
+      byLang.en = baseEntry
+    if (!byLang[DEFAULT_LOCALE])
+      byLang[DEFAULT_LOCALE] = baseEntry
   }
 
   return byLang
@@ -210,11 +227,13 @@ for (const [key, groupEntries] of grouped) {
   const collection = key.slice(0, key.indexOf(':'))
   const baseId = key.slice(key.indexOf(':') + 1)
   const ownedAbbrlinks = legacyAbbrlinksOf(groupEntries).filter(a => owners.get(a) === key)
-  if (ownedAbbrlinks.length === 0) continue
+  if (ownedAbbrlinks.length === 0)
+    continue
 
   const byLang = buildByLang(groupEntries)
   const supportedLangs = LOCALES.filter(l => byLang[l])
-  if (supportedLangs.length === 0) continue
+  if (supportedLangs.length === 0)
+    continue
 
   const targetLang = supportedLangs.includes(DEFAULT_LOCALE) ? DEFAULT_LOCALE : supportedLangs[0]
   const targetEntry = byLang[targetLang]
@@ -236,7 +255,7 @@ const sortedMap = Object.fromEntries(Object.keys(ABBRLINK_MAP).sort().map(k => [
 
 const header = `// AUTO-GENERATED by scripts/seo/generate-abbrlink-redirects.mjs — do not edit by hand.
 //
-// Legacy Hexo \`abbrlink\` -> new ASCII slug 301 map for the retypeset-odyssey
+// Legacy Hexo \`abbrlink\` -> new ASCII slug 301 map for the astro-theme-shiori
 // theme's Cloudflare Pages middleware. Hexo served every post/note/journal at
 // /posts/:abbrlink[.html] regardless of its real collection or language, so
 // each abbrlink here 301s to one canonical destination irrespective of which
@@ -247,7 +266,7 @@ const header = `// AUTO-GENERATED by scripts/seo/generate-abbrlink-redirects.mjs
 // follows scripts/seo/generate-legacy-redirects.ts: an explicit override
 // wins, else priority is posts > notes > journals, then group key sorts
 // alphabetically. The destination slug reads frontmatter \`slug\` (the field
-// retypeset-odyssey's src/utils/content.ts actually routes on), falling back
+// astro-theme-shiori's src/utils/content.ts actually routes on), falling back
 // to the slugified filename.
 `
 
@@ -282,5 +301,6 @@ if (skippedDrafts.length) {
 if (ownershipWarnings.length) {
   console.warn(`${ownershipWarnings.length} ownership warnings:`)
   for (const w of ownershipWarnings.slice(0, 10)) console.warn(`  - ${w}`)
-  if (ownershipWarnings.length > 10) console.warn(`  - ... and ${ownershipWarnings.length - 10} more`)
+  if (ownershipWarnings.length > 10)
+    console.warn(`  - ... and ${ownershipWarnings.length - 10} more`)
 }

@@ -14,7 +14,7 @@ import remarkDirective from 'remark-directive'
 import remarkMath from 'remark-math'
 import UnoCSS from 'unocss/astro'
 import yaml from 'yaml'
-import { discoverCollections } from './discover-collections'
+import { discoverCollections, resolveUserConfigFile } from './discover-collections'
 import { ThemeConfigSchema } from './src/config-schema'
 import { langMap, toHreflang } from './src/i18n/config'
 import { rehypeCodeCopyButton } from './src/plugins/rehype-code-copy-button.mjs'
@@ -43,26 +43,26 @@ export interface ImageDimensionsOptions {
    * - Relative path: resolved against the consumer project root.
    * - `false`: disables on-disk caching (still deduplicates in-memory during a build).
    * - Omitted: defaults to `.astro/image-dimensions.json` under the project root
-   *   (can still be overridden via `RETYPESET_IMAGE_DIMENSIONS_CACHE`).
+   *   (can still be overridden via `SHIORI_IMAGE_DIMENSIONS_CACHE`).
    */
   cachePath?: string | false
   /**
    * Whether to probe remote `http://` and `https://` images on cache miss.
    * Defaults to `false` (opt-in) so builds never make unexpected outbound HTTP
    * probes; local images are still resolved from disk. Can be enabled via
-   * `remote: true` or `RETYPESET_IMAGE_DIMENSIONS_REMOTE=true` (and forced off
-   * via `RETYPESET_IMAGE_DIMENSIONS_OFFLINE=1`).
+   * `remote: true` or `SHIORI_IMAGE_DIMENSIONS_REMOTE=true` (and forced off
+   * via `SHIORI_IMAGE_DIMENSIONS_OFFLINE=1`).
    */
   remote?: boolean
   /**
    * Time-to-live in milliseconds for cached remote image dimensions.
    * Defaults to 30 days (`2592000000`). Can be overridden via
-   * `RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS`.
+   * `SHIORI_IMAGE_DIMENSIONS_CACHE_TTL_MS`.
    */
   cacheTtlMs?: number
   /**
    * Enable or disable build-time image dimension resolution.
-   * Defaults to `true` (can be disabled via `RETYPESET_IMAGE_DIMENSIONS=false`).
+   * Defaults to `true` (can be disabled via `SHIORI_IMAGE_DIMENSIONS=false`).
    */
   enabled?: boolean
   /**
@@ -77,13 +77,14 @@ export interface ImageDimensionsOptions {
   concurrency?: number
 }
 
-interface RetypesetOptions {
+interface ShioriOptions {
   /**
-   * Path to a user `retypeset.config.yaml`.
+   * Path to a user `shiori.config.yaml`.
    *
    * - Absolute path: used as-is.
    * - Relative path: resolved against the consumer project root.
-   * - Omitted: looks for `retypeset.config.yaml` at the project root.
+   * - Omitted: looks for `shiori.config.yaml` (with deprecated fallback to
+   *   `retypeset.config.yaml`) at the project root.
    */
   config?: string
   /**
@@ -93,7 +94,7 @@ interface RetypesetOptions {
    * - Relative path: resolved against the consumer project root.
    * - `false`: disables on-disk OG caching.
    * - Omitted: defaults to `.astro/og-cache` under the project root
-   *   (can still be overridden at runtime via `RETYPESET_OG_CACHE_DIR`).
+   *   (can still be overridden at runtime via `SHIORI_OG_CACHE_DIR`).
    */
   ogCacheDir?: string | false
   /**
@@ -133,37 +134,37 @@ function deepMerge<T>(base: T, override: unknown): T {
 }
 
 /**
- * Retypeset Odyssey theme integration.
+ * Shiori (栞) theme integration.
  *
  * Responsibilities:
  *
  * 1. Read `default-config.yaml` (shipped with the package) and optionally a
- *    consumer `retypeset.config.yaml` from the project root; deep-merge and
- *    Zod-validate them.
+ *    consumer `shiori.config.yaml` (or deprecated `retypeset.config.yaml`) from
+ *    the project root; deep-merge and Zod-validate them.
  * 2. Expose the merged config via a Vite virtual module
- *    (`virtual:retypeset/config`) and re-route `@/config` imports to it, so
+ *    (`virtual:shiori/config`) and re-route `@/config` imports to it, so
  *    every theme file that does `import ... from '@/config'` automatically
  *    sees consumer overrides without any code change.
  * 3. Drive the Astro top-level config from the same YAML — `site`,
  *    `build.format`, `trailingSlash`, `prefetch`, `i18n`, and `image.domains`
  *    are all set from the validated config so the consumer's
- *    `astro.config.ts` can shrink to `integrations: [retypeset()]`.
+ *    `astro.config.ts` can shrink to `integrations: [shiori()]`.
  * 4. Register UnoCSS, MDX, partytown (when `seo.umamiAnalyticsID` is set),
  *    sitemap, pagefind, and the markdown plugin pipeline, so
  *    consumers do not import any of those.
  * 5. Inject all theme pages/routes.
  *
  * Usage in consumer's astro.config.ts:
- *   import retypeset from 'retypeset-odyssey/integration'
- *   export default defineConfig({ integrations: [retypeset()] })
+ *   import shiori from 'astro-theme-shiori/integration'
+ *   export default defineConfig({ integrations: [shiori()] })
  */
-export default function retypesetTheme(options: RetypesetOptions = {}): AstroIntegration {
+export default function shioriTheme(options: ShioriOptions = {}): AstroIntegration {
   const themePublicDir = fileURLToPath(new URL('./public/', import.meta.url))
   let resolvedConfig: AstroConfig
   let imageDimensionsResolver: ReturnType<typeof createImageDimensionsResolver> | null = null
 
   return {
-    name: 'retypeset-odyssey',
+    name: 'astro-theme-shiori',
     hooks: {
       'astro:config:setup': ({ injectRoute, updateConfig, config }) => {
         // Resolve paths relative to this package.
@@ -185,16 +186,13 @@ export default function retypesetTheme(options: RetypesetOptions = {}): AstroInt
           : {}
 
         const projectRoot = fileURLToPath(config.root)
-        let userConfigPath: string | null = null
-        if (options.config) {
-          userConfigPath = isAbsolute(options.config)
-            ? options.config
-            : resolvePath(projectRoot, options.config)
-        }
-        else {
-          const candidate = resolvePath(projectRoot, 'retypeset.config.yaml')
-          if (existsSync(candidate))
-            userConfigPath = candidate
+        const resolvedUserConfig = resolveUserConfigFile(projectRoot, options.config)
+        const userConfigPath = resolvedUserConfig.path
+        if (resolvedUserConfig.isLegacyFallback) {
+          console.warn(
+            '[astro-theme-shiori] Deprecated config file "retypeset.config.yaml" detected; '
+            + 'please rename it to "shiori.config.yaml".',
+          )
         }
 
         let userConfig: unknown = {}
@@ -203,7 +201,7 @@ export default function retypesetTheme(options: RetypesetOptions = {}): AstroInt
         }
 
         // Merge order: defaultConfig <- defaultPoems <- userConfig.
-        // The user's retypeset.config.yaml has the last word; they can
+        // The user's shiori.config.yaml has the last word; they can
         // add or replace poem entries via the same `poems:` key.
         const mergedDefaults = deepMerge(defaultConfig, defaultPoems)
         const merged = deepMerge(mergedDefaults, userConfig)
@@ -211,7 +209,7 @@ export default function retypesetTheme(options: RetypesetOptions = {}): AstroInt
 
         if (validated.seo.apiflashKey.trim().length > 0) {
           console.warn(
-            '[retypeset-odyssey] `seo.apiflashKey` is deprecated and ignored to prevent exposing API credentials in public HTML meta tags. '
+            '[astro-theme-shiori] `seo.apiflashKey` is deprecated and ignored to prevent exposing API credentials in public HTML meta tags. '
             + 'Non-post pages always use the build-time `/og/site.png` image.',
           )
           validated.seo.apiflashKey = ''
@@ -236,7 +234,7 @@ export default function retypesetTheme(options: RetypesetOptions = {}): AstroInt
         const configJson = JSON.stringify(validated)
         const allLocalesJson = JSON.stringify(allLocales)
         const moreLocalesJson = JSON.stringify(moreLocales)
-        const virtualConfigCode = `// Auto-generated by retypeset-odyssey integration. Do not edit.
+        const virtualConfigCode = `// Auto-generated by astro-theme-shiori integration. Do not edit.
 export const themeConfig = ${configJson}
 export const base = ${JSON.stringify(base)}
 export const defaultLocale = ${JSON.stringify(defaultLocale)}
@@ -249,7 +247,7 @@ export const NOTES_PER_PAGE = 7
 export const JOURNALS_PER_PAGE = 7
 `
 
-        const VIRTUAL_ID = 'virtual:retypeset/config'
+        const VIRTUAL_ID = 'virtual:shiori/config'
         const RESOLVED_VIRTUAL_ID = `\0${VIRTUAL_ID}`
 
         // --- Collection discovery ---
@@ -257,7 +255,7 @@ export const JOURNALS_PER_PAGE = 7
         // Decide which built-in collection routes to inject and which dynamic
         // folders need their own list+detail routes. Built-ins default to
         // enabled; consumers turn them off with
-        // `collections.<name>.enabled: false` in retypeset.config.yaml.
+        // `collections.<name>.enabled: false` in shiori.config.yaml.
         const { enabledBuiltIns, dynamicFolders, skippedFolders } = discoverCollections(
           projectRoot,
           userConfigPath ?? undefined,
@@ -267,7 +265,7 @@ export const JOURNALS_PER_PAGE = 7
 
         if (skippedFolders.length > 0) {
           console.warn(
-            `[retypeset-odyssey] Skipped content folders with unsupported names: ${skippedFolders.join(', ')}. `
+            `[astro-theme-shiori] Skipped content folders with unsupported names: ${skippedFolders.join(', ')}. `
             + `Folder names must match /^[a-zA-Z0-9][a-zA-Z0-9-]*$/ and must not be \`about\`.`,
           )
         }
@@ -286,15 +284,15 @@ export const JOURNALS_PER_PAGE = 7
 
         // Expose the dynamic-collection list to template files via a virtual
         // module so `getStaticPaths` knows which folders to enumerate.
-        const DYNAMIC_VIRTUAL_ID = 'virtual:retypeset/dynamic-collections'
+        const DYNAMIC_VIRTUAL_ID = 'virtual:shiori/dynamic-collections'
         const RESOLVED_DYNAMIC_VIRTUAL_ID = `\0${DYNAMIC_VIRTUAL_ID}`
-        const dynamicCollectionsCode = `// Auto-generated by retypeset-odyssey integration. Do not edit.
+        const dynamicCollectionsCode = `// Auto-generated by astro-theme-shiori integration. Do not edit.
 export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
 `
 
         // Expose only local images actually referenced by recent feed posts so
         // Vite does not bundle unreferenced asset folders under content/posts/.
-        const FEED_IMAGES_VIRTUAL_ID = 'virtual:retypeset/feed-images'
+        const FEED_IMAGES_VIRTUAL_ID = 'virtual:shiori/feed-images'
         const RESOLVED_FEED_IMAGES_VIRTUAL_ID = `\0${FEED_IMAGES_VIRTUAL_ID}`
         const postsContentDir = resolvePath(projectRoot, 'content/posts')
         let cachedFeedImagesCode: string | null = null
@@ -311,7 +309,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
 
         // Gate comment provider imports at build time so disabled providers
         // (and their static `?url` client assets) never enter the Vite graph.
-        const COMMENT_PROVIDERS_VIRTUAL_ID = 'virtual:retypeset/comment-providers'
+        const COMMENT_PROVIDERS_VIRTUAL_ID = 'virtual:shiori/comment-providers'
         const RESOLVED_COMMENT_PROVIDERS_VIRTUAL_ID = `\0${COMMENT_PROVIDERS_VIRTUAL_ID}`
         const enableComment = validated.comment.enabled
         const enabledCommentProviders: Array<{ name: string, path: string }> = []
@@ -338,7 +336,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
           .join('\n')
         const commentProviderList = enabledCommentProviders.map(provider => provider.name).join(', ')
         const commentProvidersCode = [
-          '// Auto-generated by retypeset-odyssey integration. Do not edit.',
+          '// Auto-generated by astro-theme-shiori integration. Do not edit.',
           ...(commentProviderImports ? [commentProviderImports] : []),
           `export const commentProviders = [${commentProviderList}]`,
           '',
@@ -346,43 +344,43 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
 
         // Gate AskAi widget import at build time so disabled AskAi emits zero
         // DOM nodes, zero CSS bytes, and zero client JS into the Vite graph.
-        const ASK_AI_VIRTUAL_ID = 'virtual:retypeset/ask-ai'
+        const ASK_AI_VIRTUAL_ID = 'virtual:shiori/ask-ai'
         const RESOLVED_ASK_AI_VIRTUAL_ID = `\0${ASK_AI_VIRTUAL_ID}`
         const resolvedAskAiEndpoint = (validated.askAi.endpoint || validated.search.aiSearch.endpoint).trim()
         if (validated.askAi.enabled && !resolvedAskAiEndpoint) {
           console.warn(
-            '[retypeset-odyssey] `askAi.enabled` is true, but neither `askAi.endpoint` nor `search.aiSearch.endpoint` is configured. '
+            '[astro-theme-shiori] `askAi.enabled` is true, but neither `askAi.endpoint` nor `search.aiSearch.endpoint` is configured. '
             + 'Skipping AskAi widget emission.',
           )
         }
         const enableAskAi = validated.askAi.enabled && Boolean(resolvedAskAiEndpoint)
         const askAiCode = enableAskAi
           ? [
-              '// Auto-generated by retypeset-odyssey integration. Do not edit.',
+              '// Auto-generated by astro-theme-shiori integration. Do not edit.',
               `import AskAi from ${JSON.stringify(themePath('./src/components/Widgets/AskAi.astro'))}`,
               'export const askAiWidgets = [AskAi]',
               '',
             ].join('\n')
           : [
-              '// Auto-generated by retypeset-odyssey integration. Do not edit.',
+              '// Auto-generated by astro-theme-shiori integration. Do not edit.',
               'export const askAiWidgets = []',
               '',
             ].join('\n')
 
         // Gate AI Search client JS and scoped CSS at build time so default
         // Pagefind mode emits zero AI Search CSS or JS assets into dist/_astro.
-        const AI_SEARCH_CLIENT_VIRTUAL_ID = 'virtual:retypeset/ai-search-client'
+        const AI_SEARCH_CLIENT_VIRTUAL_ID = 'virtual:shiori/ai-search-client'
         const RESOLVED_AI_SEARCH_CLIENT_VIRTUAL_ID = `\0${AI_SEARCH_CLIENT_VIRTUAL_ID}`
         const enableAiSearch = validated.search.provider === 'ai-search'
           && Boolean(validated.search.aiSearch.endpoint.trim())
         const aiSearchClientCode = enableAiSearch
           ? [
-              '// Auto-generated by retypeset-odyssey integration. Do not edit.',
+              '// Auto-generated by astro-theme-shiori integration. Do not edit.',
               `export { ensureAiSearchStylesheet, mountAiSearchUI } from ${JSON.stringify(themePath('./src/utils/ai-search-client.ts'))}`,
               '',
             ].join('\n')
           : [
-              '// Auto-generated by retypeset-odyssey integration. Do not edit.',
+              '// Auto-generated by astro-theme-shiori integration. Do not edit.',
               'export const ensureAiSearchStylesheet = null',
               'export const mountAiSearchUI = null',
               '',
@@ -628,7 +626,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
               },
               transformers: [
                 {
-                  name: 'retypeset-shiki-contrast',
+                  name: 'shiori-shiki-contrast',
                   preprocess(
                     _code: string,
                     options: { colorReplacements?: Record<string, string | Record<string, string>> },
@@ -654,7 +652,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
                 // prerender bundle does not pick it up). Intercept the
                 // `@/config` import directly in `resolveId` so the virtual
                 // module always wins, regardless of alias evaluation order.
-                name: 'retypeset-config-loader',
+                name: 'shiori-config-loader',
                 enforce: 'pre',
                 resolveId(id) {
                   if (id === '@/config' || id === '@/config.ts' || id === VIRTUAL_ID)
@@ -735,7 +733,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
                 },
               },
               {
-                name: 'retypeset-prefix-font-urls-with-base',
+                name: 'shiori-prefix-font-urls-with-base',
                 transform(code, id) {
                   if (!base)
                     return null

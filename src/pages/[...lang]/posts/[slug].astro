@@ -4,7 +4,9 @@ import type { Language } from '@/i18n/config'
 import { render } from 'astro:content'
 import Comment from '@/components/Comment/Index.astro'
 import PostDate from '@/components/PostDate.astro'
+import ReadingReturn from '@/components/ReadingReturn.astro'
 import TagList from '@/components/TagList.astro'
+import ArticleFind from '@/components/Widgets/ArticleFind.astro'
 import BackButton from '@/components/Widgets/BackButton.astro'
 import TOC from '@/components/Widgets/TOC.astro'
 import { allLocales } from '@/config'
@@ -63,6 +65,7 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
   postTitle={post.data.title}
   postDescription={description}
   postSlug={post.id}
+  ogImage={post.data.ogImage}
   supportedLangs={supportedLangs}
   hasMath={Boolean(remarkPluginFrontmatter?.hasMath)}
   hasProse
@@ -79,10 +82,10 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
     articleSection,
   }}
 >
-  <article class="heti" data-pagefind-body>
+  <article class="heti" data-pagefind-body data-article-find-root>
     <div class="relative">
       <BackButton />
-      <h1 class="post-title">
+      <h1 class="post-title" data-article-find-title>
         <span
           transition:name={`post-${slug}${currentLang ? `-${currentLang}` : ''}`}
           data-disable-theme-toggle-transition
@@ -90,6 +93,7 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
           {post.data.title}
         </span>
       </h1>
+      <ArticleFind lang={currentLang} />
     </div>
 
     <div
@@ -108,7 +112,7 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
     {post.data.toc && <TOC headings={headings} />}
 
     <div id="post-content">
-      <Content />
+      <div data-article-find-content><Content /></div>
       <div id="post-copyright" data-pagefind-ignore />
       {post.data.tags?.length > 0 && (
         <div class="mt-12.6 uno-decorative-line" />
@@ -119,5 +123,6 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
       )}
       <Comment />
     </div>
+    <ReadingReturn />
   </article>
 </Layout>

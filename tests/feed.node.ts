@@ -42,7 +42,7 @@ registerHooks({
     if (specifier === 'astro:assets') {
       return { url: 'mock:astro-assets', shortCircuit: true }
     }
-    if (specifier === 'virtual:retypeset/feed-images') {
+    if (specifier === 'virtual:shiori/feed-images') {
       return { url: 'mock:feed-images', shortCircuit: true }
     }
     if (specifier === '@/config') {

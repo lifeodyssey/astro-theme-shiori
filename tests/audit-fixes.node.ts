@@ -78,7 +78,7 @@ test('production pages include skip-to-content link, main landmark id, and exact
       `${file} must not eagerly load pagefind-ui.js`,
     )
 
-    // Button a11y attributes and WCAG 2.2 SC 2.5.8 target-size classes (24x24px minimum)
+    // Button a11y attributes and WCAG 2.2 SC 2.5.8 target-size contract (44x44px via .shell-action / --book-hit)
     const searchBtn = html.querySelector('#search-button')
     assert.equal(searchBtn?.getAttribute('type'), 'button')
     assert.equal(searchBtn?.getAttribute('aria-haspopup'), 'dialog')
@@ -98,8 +98,7 @@ test('production pages include skip-to-content link, main landmark id, and exact
       ['#theme-toggle-button', themeBtn],
     ] as const) {
       const classes = (el?.getAttribute('class') ?? '').split(/\s+/)
-      assert.ok(classes.includes('min-w-6'), `${file} ${selector} must include min-w-6 for 24px target width`)
-      assert.ok(classes.includes('min-h-6'), `${file} ${selector} must include min-h-6 for 24px target height`)
+      assert.ok(classes.includes('shell-action'), `${file} ${selector} must include shell-action for >=24px WCAG target size`)
     }
 
     // CodeCopyButton is gated on pages with code blocks and omitted on homepages
@@ -109,6 +108,13 @@ test('production pages include skip-to-content link, main landmark id, and exact
       `${file} must omit #code-copy-status when page has no code blocks`,
     )
   }
+
+  // Verify .shell-action enforces >=24px (2.75rem = 44px) hit target in global.css
+  const globalCss = await readFile(new URL('../src/styles/global.css', import.meta.url), 'utf8')
+  const hitMatch = globalCss.match(/--book-hit:\s*([\d.]+)rem/)
+  assert.ok(hitMatch && Number.parseFloat(hitMatch[1]) >= 1.5, 'global.css must define --book-hit >= 1.5rem (24px)')
+  assert.match(globalCss, /\.shell-action\s*\{[\s\S]*?min-width:\s*var\(--book-hit\)/)
+  assert.match(globalCss, /\.shell-action\s*\{[\s\S]*?height:\s*var\(--book-hit\)/)
 })
 
 test('section index pages mark only their own nav link and non-nav pages mark none', async () => {

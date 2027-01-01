@@ -1,8 +1,9 @@
+import process from 'node:process'
 import { glob } from 'astro/loaders'
-import { defineCollection } from 'astro:content'
 import { z } from 'astro/zod'
-import { discoverCollections } from '../discover-collections'
+import { defineCollection } from 'astro:content'
 import { allLocales, themeConfig } from '@/config'
+import { discoverCollections } from '../discover-collections'
 
 const posts = defineCollection({
   loader: glob({
@@ -15,11 +16,15 @@ const posts = defineCollection({
   schema: z.object({
     // Title - optional with fallback to empty (posts without title become drafts)
     title: z.string().optional().default(''),
-    // Support both Hexo 'date' and Retypeset 'published' fields
+    // Support both Hexo 'date' and Shiori 'published' fields
     published: z.coerce.date().optional(),
     date: z.coerce.date().optional(),
     // optional
     description: z.string().optional().default(''),
+    ogImage: z.preprocess(
+      val => val === null ? undefined : val,
+      z.string().optional(),
+    ),
     updated: z.preprocess(
       val => val === '' ? undefined : val,
       z.coerce.date().optional(),
@@ -48,7 +53,7 @@ const posts = defineCollection({
     abbrlink: z.preprocess(
       val => val === null ? '' : val,
       z.string().optional().default('').refine(
-        abbrlink => !abbrlink || /^[a-zA-Z0-9\-]*$/.test(abbrlink),
+        abbrlink => !abbrlink || /^[a-z0-9-]*$/i.test(abbrlink),
         { message: 'Abbrlink can only contain letters, numbers and hyphens' },
       ),
     ),
@@ -56,7 +61,7 @@ const posts = defineCollection({
     slug: z.preprocess(
       val => val === null ? '' : val,
       z.string().optional().default('').refine(
-        slug => !slug || /^[a-zA-Z0-9\-]+$/.test(slug),
+        slug => !slug || /^[a-z0-9-]+$/i.test(slug),
         { message: 'Slug can only contain letters, numbers and hyphens' },
       ),
     ),
@@ -76,10 +81,10 @@ const posts = defineCollection({
     // Allow passthrough of unknown Hexo fields
   }).passthrough().transform((data) => {
     // Map Hexo 'date' to 'published' if 'published' is not set
-    const published = data.published || data.date || new Date();
+    const published = data.published || data.date || new Date()
     // Mark posts without title as draft
-    const draft = data.draft || !data.title;
-    return { ...data, published, draft };
+    const draft = data.draft || !data.title
+    return { ...data, published, draft }
   }),
 })
 
@@ -94,11 +99,15 @@ const notes = defineCollection({
   schema: z.object({
     // Title - optional with fallback to empty (notes without title become drafts)
     title: z.string().optional().default(''),
-    // Support both Hexo 'date' and Retypeset 'published' fields
+    // Support both Hexo 'date' and Shiori 'published' fields
     published: z.coerce.date().optional(),
     date: z.coerce.date().optional(),
     // optional
     description: z.string().optional().default(''),
+    ogImage: z.preprocess(
+      val => val === null ? undefined : val,
+      z.string().optional(),
+    ),
     updated: z.preprocess(
       val => val === '' ? undefined : val,
       z.coerce.date().optional(),
@@ -127,7 +136,7 @@ const notes = defineCollection({
     slug: z.preprocess(
       val => val === null ? '' : val,
       z.string().optional().default('').refine(
-        slug => !slug || /^[a-zA-Z0-9\\-]+$/.test(slug),
+        slug => !slug || /^[a-z0-9-]+$/i.test(slug),
         { message: 'Slug can only contain letters, numbers and hyphens' },
       ),
     ),
@@ -150,11 +159,15 @@ const journals = defineCollection({
   schema: z.object({
     // Title - optional with fallback to empty (journals without title become drafts)
     title: z.string().optional().default(''),
-    // Support both Hexo 'date' and Retypeset 'published' fields
+    // Support both Hexo 'date' and Shiori 'published' fields
     published: z.coerce.date().optional(),
     date: z.coerce.date().optional(),
     // optional
     description: z.string().optional().default(''),
+    ogImage: z.preprocess(
+      val => val === null ? undefined : val,
+      z.string().optional(),
+    ),
     updated: z.preprocess(
       val => val === '' ? undefined : val,
       z.coerce.date().optional(),
@@ -183,7 +196,7 @@ const journals = defineCollection({
     slug: z.preprocess(
       val => val === null ? '' : val,
       z.string().optional().default('').refine(
-        slug => !slug || /^[a-zA-Z0-9\\-]+$/.test(slug),
+        slug => !slug || /^[a-z0-9-]+$/i.test(slug),
         { message: 'Slug can only contain letters, numbers and hyphens' },
       ),
     ),

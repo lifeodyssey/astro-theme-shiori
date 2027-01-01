@@ -1,15 +1,15 @@
 ---
-name: retypeset-odyssey
+name: astro-theme-shiori
 description: >-
-  Scaffold, configure, and write content for a blog built on the
-  retypeset-odyssey Astro theme (a fork of astro-theme-retypeset that also
-  works as an installable npm package). Use when setting up a new
-  retypeset-odyssey site, writing retypeset.config.yaml, adding posts/notes/
-  journals or folder-based collections, fixing frontmatter, migrating a Hexo
-  blog, or working in a repo that depends on github:lifeodyssey/retypeset-odyssey.
+  Scaffold, configure, and write content for a blog built on the Shiori (栞)
+  Astro theme (`astro-theme-shiori`, installable as an npm package or standalone
+  template). Use when setting up a new Shiori site, writing `shiori.config.yaml`,
+  adding posts/notes/journals or folder-based collections, configuring `ogImage`
+  or `og.brandImage`, fixing frontmatter, migrating a Hexo blog, or working in a
+  repo that depends on `astro-theme-shiori`.
 ---
 
-# retypeset-odyssey
+# astro-theme-shiori (Shiori / 栞)
 
 A content-only Astro theme: the consumer keeps markdown + one YAML + one
 `astro.config.ts`; the theme's integration injects every route. An agent's job
@@ -26,15 +26,11 @@ the build.
 
 Three root files, then content:
 
-1. `package.json` — depend on `astro` and
-   `"retypeset-odyssey": "github:lifeodyssey/retypeset-odyssey"`.
-2. `astro.config.ts` — `integrations: [retypeset()]` from
-   `retypeset-odyssey/integration`, plus `site:`.
-3. `retypeset.config.yaml` — at minimum `site.title`, `site.author`,
+1. `package.json` — depend on `astro` and `"astro-theme-shiori": "^0.4.2"`.
+2. `astro.config.ts` — `integrations: [shiori()]` from
+   `astro-theme-shiori/integration`, plus `site:`.
+3. `shiori.config.yaml` — at minimum `site.title`, `site.author`,
    `site.url`; everything else deep-merges over `default-config.yaml`.
-
-Fastest path for a fresh project: start from
-[retypeset-starter](https://github.com/lifeodyssey/retypeset-starter).
 
 ## Write content
 
@@ -43,8 +39,8 @@ Fastest path for a fresh project: start from
 - **Translations share one slug, same folder, suffixed filename:**
   `x.md` (default locale) / `x.en.md` / `x.ja.md`.
 - Required-ish frontmatter: `title` (no title ⇒ draft), `slug`
-  (`[a-zA-Z0-9-]+`, decides the URL), `date`, `lang`. Full field list in
-  `AI_USAGE.md` §3.
+  (`[a-zA-Z0-9-]+`, decides the URL), `date`, `lang`, optional `ogImage`. Full
+  field list in `AI_USAGE.md` §3.
 
 ## Hard rules (see AI_USAGE.md §6 for the full list)
 

@@ -32,6 +32,11 @@ pnpm-debug.log*
 playwright-report/
 test-results/
 
+# Local coverage & quality metrics
+coverage/
+target/
+.metrics/
+
 ## Content
 # `content/posts/` is tracked in this repo (Cloudflare Pages builds from this git repo).
 

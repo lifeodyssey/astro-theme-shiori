@@ -9,6 +9,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 
 // Configuration
 const HEXO_POSTS_DIR = '../Blog-src/source/_posts'
@@ -48,7 +49,8 @@ function validateAbbrlinks(): void {
       }
     }
     console.log(`Found ${hexoAbbrlinks.size} abbrlinks in Hexo posts`)
-  } else {
+  }
+  else {
     console.log('⚠ Hexo directory not found - validating Astro posts only')
   }
 
@@ -65,7 +67,8 @@ function validateAbbrlinks(): void {
       }
     }
     console.log(`Found ${astroAbbrlinks.size} abbrlinks in Astro posts`)
-  } else {
+  }
+  else {
     console.error('Error: Astro posts directory not found')
     process.exit(1)
   }
@@ -86,13 +89,17 @@ function validateAbbrlinks(): void {
 
     if (!hexoAbbrlink && !astroAbbrlink) {
       continue // Neither has abbrlink, skip
-    } else if (!hexoAbbrlink) {
+    }
+    else if (!hexoAbbrlink) {
       status = 'missing_hexo'
-    } else if (!astroAbbrlink) {
+    }
+    else if (!astroAbbrlink) {
       status = 'missing_astro'
-    } else if (hexoAbbrlink === astroAbbrlink) {
+    }
+    else if (hexoAbbrlink === astroAbbrlink) {
       status = 'match'
-    } else {
+    }
+    else {
       status = 'mismatch'
     }
 
@@ -142,7 +149,8 @@ function validateAbbrlinks(): void {
     for (const [abbrlink, files] of duplicates) {
       console.log(`  ${abbrlink}: ${files.join(', ')}`)
     }
-  } else {
+  }
+  else {
     console.log('✓ No duplicate abbrlinks found')
   }
 
@@ -153,7 +161,8 @@ function validateAbbrlinks(): void {
   if (mismatches.length > 0 || missingAstro.length > 0 || duplicates.length > 0) {
     console.log('Validation FAILED - please fix the issues above')
     process.exit(1)
-  } else {
+  }
+  else {
     console.log('Validation PASSED')
   }
 }

@@ -100,7 +100,7 @@ export function transformerVariantGroupSkipSourcemaps(
   options: { separators?: (':' | '-')[] } = {},
 ): SourceCodeTransformer {
   return {
-    name: 'retypeset:transformer-variant-group-skip-sourcemaps',
+    name: 'shiori:transformer-variant-group-skip-sourcemaps',
     enforce: 'pre',
     transform(s) {
       const scannable = maskInlineSourceMaps(s.toString())
@@ -162,9 +162,10 @@ export default defineConfig({
     },
     fontFamily: {
       title: ['Snell-Black', 'EarlySummer-Subset', 'EarlySummer', 'ui-serif', 'Georgia', 'Cambria', 'Times New Roman', 'Times', 'serif'],
-      navbar: ['STIX-Italic', 'EarlySummer-Subset', 'EarlySummer', 'ui-serif', 'Georgia', 'Cambria', 'Times New Roman', 'Times', 'serif'],
+      navbar: ['var(--font-ui)'],
       time: ['STIX', 'EarlySummer', 'ui-serif', 'Georgia', 'Cambria', 'Times New Roman', 'Times', 'serif'],
-      serif: ['STIX', 'EarlySummer', 'ui-serif', 'Georgia', 'Cambria', 'Times New Roman', 'Times', 'serif'],
+      serif: ['var(--font-serif-mono-zh)'],
+      mono: ['var(--font-mono)'],
     },
   },
   rules: [
@@ -193,7 +194,7 @@ export default defineConfig({
     // + `scrollbar-hidden` keeps the column scrollable without clipping focus
     // outlines or showing a scrollbar.
     // NO shell-lg: prefix here — apply via `shell-lg:uno-desktop-rail` at the call site.
-    'uno-desktop-rail': 'fixed top-20 bottom-[calc(5rem+var(--footer-height,4.078125rem))] right-[max(5rem,calc(50vw-35rem))] w-14rem flex flex-col gap-0 min-h-0 overflow-y-auto scroll-pb-2 scrollbar-hidden',
+    'uno-desktop-rail': 'fixed top-20 bottom-[calc(5rem+var(--footer-height,4.078125rem))] right-[max(5rem,calc(50vw-35rem))] w-14rem flex flex-col gap-0 min-h-0 overflow-y-auto scroll-pb-2',
     'uno-decorative-line': 'mb-4.5 h-0.25 w-10 bg-secondary/25 lg:(mb-6 w-11)',
     'uno-round-border': 'border border-secondary/5 rounded border-solid',
     'uno-input-border': 'border border-solid border-muted',

@@ -2,37 +2,21 @@
 import { themeConfig } from '@/config'
 import { ui } from '@/i18n/ui'
 import { getPageInfo } from '@/utils/page'
+import { resolveLocalizedSiteText, resolveSiteTitle } from '@/utils/site-meta'
 
 const { currentLang, getLocalizedPath, isHome } = getPageInfo(Astro.url.pathname)
 const { title, subtitle, i18nTitle } = themeConfig.site
 
 const currentUI = ui[currentLang as keyof typeof ui] ?? {}
-const headerTitle = i18nTitle ? currentUI.title : title
-// subtitle may be a plain string (legacy) or a per-language map. When it is
-// a map, the current locale's value takes priority over ui.ts; otherwise fall
-// back to the existing i18nTitle behaviour.
-const headerSubtitle = typeof subtitle === 'object' && subtitle !== null
-  ? ((subtitle as Record<string, string>)[currentLang] || currentUI.subtitle)
-  : (i18nTitle ? currentUI.subtitle : subtitle)
+const headerTitle = resolveSiteTitle(title, currentUI.title, i18nTitle)
+const headerSubtitle = resolveLocalizedSiteText(subtitle, currentUI.subtitle, currentLang, i18nTitle)
 
 const TitleTag = isHome ? 'h1' : 'div'
 const SubtitleTag = 'div'
 ---
 
-<header
-  class:list={[
-    // Mobile: row 1 of the grid rail (Header left, buttons right); the grid
-    // column shrinks to the real button count instead of a fixed margin.
-    // Desktop: flow child of the fixed right-rail wrapper.
-    'col-start-1 row-start-1 m-0 min-w-0 max-[359px]:tracking-normal! cjk:tracking-wide shell-lg:mb-10.5',
-  ]}
->
-  <TitleTag
-    class:list={[
-      'font-bold font-title leading-tight',
-      'mb-0 text-6 c-primary shell-lg:(mb-1.8 text-9)',
-    ]}
-  >
+<header class="site-heading">
+  <TitleTag class="site-signature">
     <!-- Fix text cropping issues during view transition on iOS by adding a div tag -->
     <div
       class="box-content inline-block pr-1"
@@ -41,6 +25,7 @@ const SubtitleTag = 'div'
     >
       <a
         id="site-title-link"
+        data-reading-home
         href={getLocalizedPath('/')}
       >
           {headerTitle}
@@ -49,11 +34,7 @@ const SubtitleTag = 'div'
   </TitleTag>
 
   {headerSubtitle && (
-    <SubtitleTag
-      class:list={[
-        'hidden text-3.5 c-secondary font-navbar shell-lg:(block text-4)',
-      ]}
-    >
+    <SubtitleTag class="site-subtitle">
       {headerSubtitle}
     </SubtitleTag>
   )}

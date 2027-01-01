@@ -23,7 +23,7 @@ test('list components do not attach static transition:name directives inside lis
     {
       path: 'src/components/PostList.astro',
       expectedPatterns: [/data-vt-name=\{`post-\$\{slug\}/, /data-vt-name=\{`time-\$\{slug\}/],
-      requiresHiddenMedia: true,
+      requiresHiddenMedia: false,
     },
     {
       path: 'src/components/JournalList.astro',
@@ -39,6 +39,10 @@ test('list components do not attach static transition:name directives inside lis
 
   for (const component of listComponents) {
     const source = await readRepoFile(component.path)
+    if (component.path === 'src/components/PostList.astro') {
+      assert.equal((source.match(/<PostDate\b/g) ?? []).length, 1, 'one shared date below every title at all widths')
+      assert.doesNotMatch(source, /data-vt-hidden-media|lg:hidden/, 'the shared date stays visible on desktop too')
+    }
     assert.ok(
       !/\btransition:name\b/.test(source),
       `${component.path} must not contain static transition:name directives`,

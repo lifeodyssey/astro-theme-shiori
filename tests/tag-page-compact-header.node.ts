@@ -35,7 +35,7 @@ test('tag detail pages render compact header with localized all-tags link and om
 
   await writeFile(
     join(root, 'astro.config.mjs'),
-    `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset({ config: './config.yaml' })] })\n`,
+    `import { defineConfig } from 'astro/config'\nimport shiori from '../integration.ts'\nexport default defineConfig({ integrations: [shiori({ config: './config.yaml' })] })\n`,
   )
 
   await writeFile(

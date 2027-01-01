@@ -16,7 +16,7 @@ interface MediaMatcher {
 
 declare global {
   interface Window {
-    __retypesetListVtInitialized?: boolean
+    __shioriListVtInitialized?: boolean
   }
 }
 
@@ -168,10 +168,10 @@ export function initListViewTransitions(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
     return
   }
-  if (window.__retypesetListVtInitialized) {
+  if (window.__shioriListVtInitialized) {
     return
   }
-  window.__retypesetListVtInitialized = true
+  window.__shioriListVtInitialized = true
 
   let activeToken = 0
   let pendingPreparation: PendingPreparation | null = null
