@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 
 test('keeps Astro native compressHTML enabled without registering astro-compress', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-compression-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-compression-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
-  const hook = retypeset().hooks['astro:config:setup']!
+  const hook = shiori().hooks['astro:config:setup']!
   type HookContext = Parameters<typeof hook>[0]
   const config = { root: pathToFileURL(`${root}/`) } as AstroConfig
   let update: Parameters<HookContext['updateConfig']>[0] | undefined

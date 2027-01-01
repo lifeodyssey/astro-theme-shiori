@@ -109,7 +109,7 @@ test('ui.ts provides localized footer credits, updated prefixes, reading time un
       assert.ok(typeof value === 'string' && value.length > 0, `ui.${locale}.${key} should be non-empty`)
     }
     assert.ok(ui[locale].footerPoweredBy!.includes('{astro}'), `ui.${locale}.footerPoweredBy should include {astro}`)
-    assert.ok(ui[locale].footerPoweredBy!.includes('{retypeset}'), `ui.${locale}.footerPoweredBy should include {retypeset}`)
+    assert.ok(ui[locale].footerPoweredBy!.includes('{shiori}'), `ui.${locale}.footerPoweredBy should include {shiori}`)
     assert.ok(ui[locale].readingTime!.includes('{minutes}'), `ui.${locale}.readingTime should include {minutes}`)
   }
 
@@ -343,9 +343,14 @@ test('built static HTML outputs localized aria-label attributes for zh, en, and 
     const homeDoc = parse(readFileSync(resolve(DIST_DIR, home), 'utf-8'))
 
     assert.equal(homeDoc.querySelector('body > div > nav')?.getAttribute('aria-label'), expected.ariaSiteNavigation)
-    assert.equal(homeDoc.querySelector('#search-button')?.getAttribute('aria-label'), expected.search)
-    assert.equal(homeDoc.querySelector('#language-switcher')?.getAttribute('aria-label'), expected.ariaSwitchLanguage)
+    const searchArticlesLabel = { zh: '搜索文章', en: 'Search articles', ja: '記事を検索' }[lang]
+    assert.equal(homeDoc.querySelector('#search-button')?.getAttribute('aria-label'), searchArticlesLabel)
+    const languageSwitcher = homeDoc.querySelector('#language-switcher')
+    const visibleLanguage = languageSwitcher?.text.trim()
+    assert.ok(visibleLanguage, 'the direct language link must expose its destination language')
+    assert.equal(languageSwitcher?.getAttribute('aria-label'), `${expected.ariaSwitchLanguage}: ${visibleLanguage}`)
     assert.equal(homeDoc.querySelector('#theme-toggle-button')?.getAttribute('aria-label'), expected.ariaToggleTheme)
+    assert.equal(homeDoc.querySelector('#footer-theme-toggle-button')?.getAttribute('aria-label'), expected.ariaToggleTheme)
     assert.equal(homeDoc.querySelector('#search-modal')?.getAttribute('aria-label'), expected.search)
     assert.equal(homeDoc.querySelector('#close-search-modal')?.getAttribute('aria-label'), expected.ariaClose)
     assert.equal(homeDoc.querySelector('#image-zoom-dialog'), null)

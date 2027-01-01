@@ -394,13 +394,13 @@ test('components, pages, and styles do not use sub-4.5:1 foreground alpha modifi
   )
 })
 
-test('foreground alpha regression guard flags c-secondary/70 and c-secondary/40 fixtures', () => {
+test('foreground alpha regression guard flags c-secondary/60 and c-secondary/40 fixtures', () => {
   const { palette } = loadDefaultPalette()
   const fixtures: SourceFile[] = [
     {
       path: 'src/components/FixtureList.astro',
       content: [
-        '<div class="mt-1 text-3.3 c-secondary/70 font-time">2026-04-01</div>',
+        '<div class="mt-1 text-3.3 c-secondary/60 font-time">2026-04-01</div>',
         '<p class="c-secondary/80 bg-secondary/5 border-secondary/25">Accessible secondary text</p>',
       ].join('\n'),
     },
@@ -412,7 +412,7 @@ test('foreground alpha regression guard flags c-secondary/70 and c-secondary/40 
 
   const violations = findLowContrastForegroundUtilities(fixtures, palette)
   assert.equal(violations.length, 2)
-  assert.equal(violations[0].utility, 'c-secondary/70')
+  assert.equal(violations[0].utility, 'c-secondary/60')
   assert.equal(violations[0].line, 1)
   assert.ok(violations[0].lightRatio < 4.5)
   assert.equal(violations[1].utility, 'c-secondary/40')

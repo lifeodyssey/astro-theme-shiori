@@ -3,6 +3,9 @@ import { getUI } from '@/i18n/ui'
 import { getPageInfo } from '@/utils/page'
 import { getCanonicalPath } from '@/utils/seo'
 
+interface Props { placement?: 'rail' | 'footer' }
+const { placement = 'rail' } = Astro.props
+
 const { currentLang, isHome, isPost, isNote, isJournal, isTag, isCategory, isTimeline, isAbout, getLocalizedPath } = getPageInfo(Astro.url.pathname)
 const currentUI = getUI(currentLang)
 
@@ -22,14 +25,7 @@ const isTimelineActive = isTimeline
 const isAboutActive = isAbout
 
 function getNavItemClass(isActive: boolean) {
-  // `after:bottom-0.35em` matches the footer-link highlight position —
-  // closer to text baseline, away from the top of the line-box. Original
-  // `bottom-0.7em` parked the highlight stripe high in the `leading-2.45em`
-  // line-box, where it could collide with the previous element (subtitle)
-  // on mobile vertical layouts.
-  return isActive
-    ? 'highlight-static c-primary font-bold after:bottom-0.35em'
-    : 'highlight-hover transition-[colors,font-weight] after:bottom-0.35em hover:(c-primary font-bold)'
+  return isActive ? 'site-nav-link is-active' : 'site-nav-link'
 }
 
 const navItems = [
@@ -80,21 +76,14 @@ const navItems = [
 
 <nav
   aria-label={currentUI.ariaSiteNavigation}
-  class:list={[
-    // Mobile / reflow: compact horizontal bar that wraps cleanly when text is
-    // enlarged, staying accessible across all page types.
-    'col-span-2 row-start-2 mb-5 border-b border-secondary/12 pb-2.5 overflow-x-auto scrollbar-hidden',
-    'text-3.6 font-semibold leading-normal font-navbar cjk:tracking-wide',
-    // Desktop: vertical stack in the fixed right-rail wrapper.
-    'shell-lg:(mb-10.5 border-b-0 pb-0 overflow-visible text-4 leading-2.45em)',
-  ]}
+  class:list={['site-navigation', `site-navigation--${placement}`]}
 >
-  <ul class="flex flex-wrap items-center gap-x-4 gap-y-2 shell-lg:(block whitespace-normal) max-[359px]:gap-2">
+  <ul>
     {navItems.map((item) => {
       const resolvedHref = getLocalizedPath(item.href)
       const isCurrentPage = normalizeRoutePath(resolvedHref) === currentPath
       return (
-        <li class="shrink-0">
+        <li>
           <a
             href={resolvedHref}
             class={item.className}

@@ -1,0 +1,20 @@
+---
+import { getLocalizedPath } from '@/i18n/path'
+import { getPageInfo } from '@/utils/page'
+
+const { currentLang } = getPageInfo(Astro.url.pathname)
+const labels = currentLang === 'ja'
+  ? { home: '記事一覧に戻る', timeline: 'タイムラインに戻る' }
+  : currentLang === 'en'
+    ? { home: 'Back to articles', timeline: 'Back to timeline' }
+    : { home: '返回文章列表', timeline: '返回时间线' }
+---
+<nav class="reading-return" data-pagefind-ignore aria-label={labels.home}>
+  <a href={getLocalizedPath('/', currentLang)} data-reading-return data-home-label={labels.home} data-timeline-label={labels.timeline}>
+    <span aria-hidden="true">← </span><span data-reading-return-label>{labels.home}</span>
+  </a>
+</nav>
+<style>
+  .reading-return { margin-block: 2.5rem; padding-block: 1.25rem; border-top: 1px solid oklch(var(--un-preset-theme-colors-muted) / .25); }
+  .reading-return a { display: inline-flex; align-items: center; min-height: 44px; color: oklch(var(--un-preset-theme-colors-primary)); text-decoration: underline; text-underline-offset: .25em; }
+</style>

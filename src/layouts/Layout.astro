@@ -1,6 +1,6 @@
 ---
 import type { Language } from '@/i18n/config'
-import { askAiWidgets } from 'virtual:retypeset/ask-ai'
+import { askAiWidgets } from 'virtual:shiori/ask-ai'
 import Button from '@/components/Button.astro'
 import Footer from '@/components/Footer.astro'
 import Header from '@/components/Header.astro'
@@ -25,6 +25,7 @@ interface Props {
   postTitle?: string
   postDescription?: string
   postSlug?: string
+  ogImage?: string
   supportedLangs?: Language[]
   noindex?: boolean
   hasMath?: boolean
@@ -47,6 +48,7 @@ const {
   postTitle,
   postDescription,
   postSlug,
+  ogImage,
   supportedLangs = [],
   noindex = false,
   hasMath = false,
@@ -74,47 +76,20 @@ const skipToContentLabel = currentUI.ariaSkipToContent
     isArticle ? 'scroll-smooth' : '',
   ]}
 >
-  <Head {postTitle} {postDescription} {postSlug} {supportedLangs} {noindex} {hasMath} {hasProse} {article} />
-  {/*
-    Body acts as the mobile content column (centered max-width with padding).
-    On mobile body is a flex column and landmarks follow natural DOM order:
-    Header → Navbar → Button (position: absolute) → main → Footer.
-
-    On desktop body reverts to normal block layout; the centered content
-    column gets its own width via the inner wrapper, Header/Navbar/Button live
-    in a fixed-positioned flex column to its right, and Footer is fixed to the
-    bottom of that same rail column (after main in DOM, so Tab order is
-    semantic on every viewport).
-  */}
-  <body
-    class:list={[
-      'mx-auto max-w-205.848 w-full min-h-vh min-h-dvh overflow-x-hidden',
-      'p-x-[min(7.25vw,3.731rem)] pt-5 pb-10',
-      'flex flex-col',
-      'shell-lg:(block max-w-none mx-0 p-0 overflow-x-visible)',
-    ]}
-  >
+  <Head {postTitle} {postDescription} {postSlug} {ogImage} {supportedLangs} {noindex} {hasMath} {hasProse} {article} />
+  <body class:list={['reading-shell', { 'reading-page': isArticle }]}>
     <a href="#main-content" class="skip-link" data-pagefind-ignore>
       {skipToContentLabel}
     </a>
     <div
-      class="site-rail uno-mobile-rail shell-lg:uno-desktop-rail shell-lg:after:(mt-auto content-empty)"
+      class="site-rail uno-mobile-rail shell-lg:uno-desktop-rail"
       data-pagefind-ignore
     >
       <Header />
       <Navbar />
       <Button supportedLangs={supportedLangs} />
     </div>
-    <div
-      class:list={[
-        'min-w-0',
-        // Desktop: centered narrow column to the left of the fixed rail;
-        // at xl+ leave room on the left for the sticky sidebar TOC.
-        'shell-lg:(mx-[max(5.75rem,calc(50vw-34.25rem))] my-20 max-w-[min(calc(75vw-16rem),44rem)])',
-        'shell-xl:(ml-[max(15.5rem,calc(50vw-29.5rem))] mr-auto max-w-[min(calc(100vw-34rem),42rem)])',
-        'shell-2xl:(ml-[max(16.5rem,calc(50vw-32rem))] max-w-44rem)',
-      ]}
-    >
+    <div class="reading-column">
       <main id="main-content" tabindex="-1" class={`${MarginBottom} min-w-0 outline-none`}>
         <slot />
       </main>
@@ -129,15 +104,17 @@ const skipToContentLabel = currentUI.ariaSkipToContent
     {askAiWidgets.map(Widget => <Widget />)}
     <script>
       import { initListViewTransitions } from '@/utils/list-view-transition'
+      import { initReadingHistory } from '@/utils/reading-history'
 
       initListViewTransitions()
+      initReadingHistory()
 
       function initDesktopFooterHeightSync() {
-        const win = window as Window & { __retypesetFooterSyncInitialized?: boolean }
-        if (win.__retypesetFooterSyncInitialized) {
+        const win = window as Window & { __shioriFooterSyncInitialized?: boolean }
+        if (win.__shioriFooterSyncInitialized) {
           return
         }
-        win.__retypesetFooterSyncInitialized = true
+        win.__shioriFooterSyncInitialized = true
 
         const desktopQuery = window.matchMedia('(min-width: 64em)')
         const SHELL_SCROLLBAR_ALLOWANCE_PX = 20

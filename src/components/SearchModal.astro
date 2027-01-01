@@ -252,7 +252,7 @@ async function initAiSearch(modal: HTMLDialogElement, container: HTMLElement, to
   try {
     const [cssLoaded, aiModule] = await Promise.all([
       ensureStylesheet(searchModalCSS, 'search-modal-css'),
-      import('virtual:retypeset/ai-search-client'),
+      import('virtual:shiori/ai-search-client'),
     ])
     if (!aiModule.mountAiSearchUI || !aiModule.ensureAiSearchStylesheet) {
       return false
@@ -385,11 +385,6 @@ function closeSearchModal() {
   }
 }
 
-bindSearchModalClose(document.getElementById('search-modal') as HTMLDialogElement | null)
-document.addEventListener('astro:page-load', () => {
-  bindSearchModalClose(document.getElementById('search-modal') as HTMLDialogElement | null)
-})
-
 // Trigger button on the chrome, close button, and backdrop clicks.
 // Delegated on document so listeners survive Astro View Transitions swaps.
 document.addEventListener('click', (e) => {
@@ -436,4 +431,18 @@ document.addEventListener('keydown', (e) => {
 })
 
 ;(window as any).openSearchModal = openSearchModal
+
+// Reveal the trigger only after this module owns the usable dialog and handlers.
+function initSearchTrigger() {
+  const modal = document.getElementById('search-modal')
+  const trigger = document.getElementById('search-button')
+  if (!(modal instanceof HTMLDialogElement) || typeof modal.showModal !== 'function' || !modal.querySelector('#search-container') || !(trigger instanceof HTMLButtonElement)) {
+    return
+  }
+  bindSearchModalClose(modal)
+  trigger.hidden = false
+}
+
+initSearchTrigger()
+document.addEventListener('astro:page-load', initSearchTrigger)
 </script>

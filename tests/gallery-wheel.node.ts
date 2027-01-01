@@ -80,7 +80,7 @@ test('built MediaEmbed script bundle does not attach a document-level wheel list
     )
     await writeFile(
       path.join(fixtureRoot, 'astro.config.mjs'),
-      `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset()] })\n`,
+      `import { defineConfig } from 'astro/config'\nimport shiori from '../integration.ts'\nexport default defineConfig({ integrations: [shiori()] })\n`,
     )
     await writeFile(
       path.join(fixtureRoot, 'src/content.config.ts'),

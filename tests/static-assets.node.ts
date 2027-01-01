@@ -11,7 +11,7 @@ import { copyMissingThemeAssets, createThemeAssetsMiddleware } from '../static-a
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 async function fixture(t: { after: (fn: () => Promise<void>) => void }) {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-assets-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-assets-'))
   const theme = join(root, 'theme-public')
   const consumer = join(root, 'custom-public')
   const output = join(root, 'dist')
@@ -141,5 +141,10 @@ test('consumer asset copy from theme public/ excludes build-only .otf fonts and 
   assert.ok(!distFontEntries.includes('Font Subset List'), 'consumer dist/fonts must exclude Font Subset List')
   assert.ok(distFontEntries.includes('STIX-VF.woff2'), 'consumer dist/fonts must include runtime .woff2 fonts')
   assert.ok(distFontEntries.includes('EarlySummer-VF-Split'), 'consumer dist/fonts must include EarlySummer-VF-Split')
-  assert.ok((await readFile(join(output, 'icons/og-logo.png'))).byteLength > 0, 'consumer dist must keep icons/og-logo.png')
+  assert.ok((await readFile(join(output, 'icons/favicon.svg'))).byteLength > 0, 'consumer dist must keep icons/favicon.svg')
+  await assert.rejects(
+    readFile(join(output, 'icons/og-logo.png')),
+    { code: 'ENOENT' },
+    'consumer dist must not ship legacy Retypeset icons/og-logo.png',
+  )
 })

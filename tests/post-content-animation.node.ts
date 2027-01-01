@@ -3,7 +3,9 @@ import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
+import { chromium } from '@playwright/test'
 
 const REPO_ROOT = new URL('..', import.meta.url)
 
@@ -88,6 +90,12 @@ class MockElement extends MockEventTarget {
 
   getAttribute(name: string): string | null {
     return this.attributes.get(name) ?? null
+  }
+
+  querySelector(selector: string): MockElement | null {
+    return selector === ':scope > [data-article-find-content]'
+      ? this.children.find(child => child.hasAttribute('data-article-find-content')) ?? null
+      : null
   }
 }
 
@@ -196,45 +204,74 @@ function runHeadScriptHarness(
   }
 }
 
-test('transition.css scopes #post-content fadeInUp to soft navigations and caps uniformly at 7 blocks', async () => {
-  const css = await readRepoFile('src/styles/transition.css')
-
-  // Must not have an unscoped #post-content > * rule
-  assert.ok(
-    !/(?:^|\n)\s*#post-content\s*>\s*\*\s*\{/.test(css),
-    'transition.css must not apply unscoped #post-content > * opacity/animation rules on cold loads',
-  )
-
-  // Must gate the base fadeInUp rule to soft-nav documents when reduce-motion and data-theme-changing are absent, capped at 7 children
-  assert.match(
-    css,
-    /html\[data-soft-nav\]:not\(\.reduce-motion\):not\(\[data-theme-changing\]\)\s+#post-content\s*>\s*\*:nth-child\(-n\+7\)\s*\{[^}]*opacity:\s*0;[^}]*animation:\s*fadeInUp\b/,
-    'transition.css must scope #post-content fadeInUp to html[data-soft-nav]:not(.reduce-motion):not([data-theme-changing]) and cap to :nth-child(-n+7)',
-  )
-
-  // Must have scoped delay rules for children 1..7 only
-  const expectedDelays = ['0.15s', '0.2s', '0.25s', '0.3s', '0.35s', '0.4s', '0.45s']
-  for (let i = 1; i <= 7; i++) {
-    const delay = expectedDelays[i - 1].replace('.', '\\.')
-    const pattern = new RegExp(
-      `html\\[data-soft-nav\\]:not\\(\\.reduce-motion\\):not\\(\\[data-theme-changing\\]\\)\\s+#post-content\\s*>\\s*\\*:nth-child\\(${i}\\)\\s*\\{\\s*animation-delay:\\s*${delay};\\s*\\}`,
-    )
-    assert.match(css, pattern, `transition.css must define scoped animation-delay for child ${i}`)
+test('rendered motion animates seven real content blocks in both structures and respects reduced motion', async () => {
+  const browser = await chromium.launch({ headless: true })
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const css = await readRepoFile('src/styles/transition.css')
+    const blocks = Array.from({ length: 9 }, (_, index) => `<p>Paragraph ${index + 1}</p>`).join('')
+    for (const wrapped of [false, true]) {
+      await page.setContent(`<html data-soft-nav><body><div id="post-content">${wrapped ? `<div data-article-find-content>${blocks}</div><aside>Copyright</aside>` : blocks}</div><details id="toc-container"><summary>Contents</summary><ul id="toc-links-list"><li>One</li><li>Two</li></ul></details></body></html>`)
+      await page.addStyleTag({ content: css })
+      const styles = await page.evaluate(() => {
+        const container = document.querySelector('[data-article-find-content]') || document.querySelector('#post-content')!
+        return Array.from(container.children).map(el => ({ name: getComputedStyle(el).animationName, delay: getComputedStyle(el).animationDelay }))
+      })
+      assert.deepEqual(styles.slice(0, 7), ['0.15s', '0.2s', '0.25s', '0.3s', '0.35s', '0.4s', '0.45s'].map(delay => ({ name: 'fadeInUp', delay })))
+      assert.ok(styles.slice(7).every(style => style.name === 'none'))
+      if (wrapped)
+        assert.equal(await page.locator('[data-article-find-content]').evaluate(el => getComputedStyle(el).animationName), 'none')
+      await page.evaluate(() => document.documentElement.removeAttribute('data-soft-nav'))
+      assert.equal(await page.locator('#post-content p').first().evaluate(el => getComputedStyle(el).animationName), 'none')
+      await page.setViewportSize({ width: 1600, height: 900 })
+      assert.equal(await page.locator('#toc-links-list li').first().evaluate(el => getComputedStyle(el).animationName), 'fadeInUp')
+      assert.equal(await page.locator('#toc-links-list li').nth(1).evaluate(el => getComputedStyle(el).animationDelay), '0.2s')
+      for (const width of [375, 1440, 1600]) {
+        await page.setViewportSize({ width, height: 900 })
+        await page.evaluate(() => {
+          document.documentElement.classList.add('reduce-motion')
+          document.documentElement.setAttribute('data-soft-nav', '')
+        })
+        const reduced = await page.locator('#toc-container, #toc-links-list > *, #post-content p').evaluateAll(elements => elements.map(el => ({ name: getComputedStyle(el).animationName, opacity: getComputedStyle(el).opacity })))
+        assert.ok(reduced.every(style => style.name === 'none' && style.opacity === '1'), `No moving or hidden content at ${width}px with reduced motion`)
+      }
+    }
   }
+  finally {
+    await browser.close()
+  }
+})
 
-  // Must remove nth-child(8)..nth-child(n+16) and mobile-only cap
-  assert.ok(
-    !/#post-content\s*>\s*\*:nth-child\((?:8|9|10|11|12|13|14|15|n\+16|n\+8)\)/.test(css),
-    'transition.css must remove #post-content delay rules beyond child 7 and the mobile-only nth-child(n+8) cap',
-  )
-  assert.ok(
-    !/@media\s*\(max-width:\s*767px\)/.test(css),
-    'transition.css must remove the mobile-only @media (max-width: 767px) cap',
-  )
+test('wrapped article cleanup waits for the seventh real block, not wrapper or metadata, and retains fallback', async () => {
+  const script = extractHeadInlineScript(await readRepoFile('src/layouts/Head.astro'))
+  const harness = runHeadScriptHarness(script, { postContentChildCount: 3 })
+  const outer = harness.doc.getElementById('post-content')!
+  const wrapper = new MockElement()
+  wrapper.setAttribute('data-article-find-content', '')
+  wrapper.children = Array.from({ length: 12 }, () => new MockElement())
+  outer.children[0] = wrapper
+  harness.doc.documentElement.setAttribute('data-soft-nav', '')
+  harness.doc.dispatch('astro:after-swap')
+  assert.equal(harness.timers.size, 1)
+  assert.equal(Array.from(harness.timers.values())[0].ms, 1200)
+  outer.children[2].dispatch('animationend', { target: outer.children[2], animationName: 'fadeInUp' })
+  wrapper.dispatch('animationend', { target: wrapper, animationName: 'fadeInUp' })
+  assert.equal(harness.doc.documentElement.hasAttribute('data-soft-nav'), true, 'Metadata and wrapper must not stop real body animation')
+  const seventh = wrapper.children[6]
+  seventh.dispatch('animationend', { target: seventh, animationName: 'fadeInUp' })
+  assert.equal(harness.doc.documentElement.hasAttribute('data-soft-nav'), false)
+  assert.equal(harness.timers.size, 0)
+  harness.doc.documentElement.setAttribute('data-soft-nav', '')
+  harness.doc.dispatch('astro:after-swap')
+  harness.flushTimers()
+  assert.equal(harness.doc.documentElement.hasAttribute('data-soft-nav'), false)
+})
 
-  // Must preserve reduce-motion fallback and non-body animations
+test('transition.css retains cold-load and motion gating alongside the rendered seven-block contract', async () => {
+  const css = await readRepoFile('src/styles/transition.css')
+  assert.ok(!/(?:^|\n)\s*#post-content\s*>\s*\*\s*\{/.test(css), 'Cold loads must not receive an unscoped opacity rule')
+  assert.match(css, /html\[data-soft-nav\]:not\(\.reduce-motion\):not\(\[data-theme-changing\]\)/)
   assert.match(css, /html\.reduce-motion\s*\{[\s\S]*#post-content\s*>\s*\*,[\s\S]*opacity:\s*1;[\s\S]*animation:\s*none;/)
-  assert.match(css, /#toc-container\s*\{/)
   assert.match(css, /#post-date\s*\{/)
   assert.match(css, /#back-button\s*\{/)
 })
@@ -376,7 +413,7 @@ test('built dist output omits data-soft-nav on cold HTML and ships capped soft-n
   const indexHtml = await readFile(new URL('index.html', distDir), 'utf8')
   assert.ok(!indexHtml.includes('data-soft-nav='), 'Built cold HTML must not set data-soft-nav')
 
-  const astroDir = path.join(distDir.pathname, '_astro')
+  const astroDir = path.join(fileURLToPath(distDir), '_astro')
   if (!existsSync(astroDir)) {
     t.skip('dist/_astro/ does not exist')
     return
@@ -388,7 +425,7 @@ test('built dist output omits data-soft-nav on cold HTML and ships capped soft-n
   const allCss = (await Promise.all(cssFiles.map(file => readFile(path.join(astroDir, file), 'utf8')))).join('\n')
   assert.match(
     allCss,
-    /html\[data-soft-nav\]:not\(\.reduce-motion\):not\(\[data-theme-changing\]\)\s+#post-content\s*>\s*\*?:nth-child\(-n\+7\)/,
+    /html\[data-soft-nav\]:not\(\.reduce-motion\):not\(\[data-theme-changing\]\)\s+#post-content(?::not\(:has\(>\s*\[data-article-find-content\]\)\))?\s*>\s*\*?:nth-child\(-n\+7\)/,
     'Built CSS must contain the soft-nav gated 7-block cap selector',
   )
   assert.ok(

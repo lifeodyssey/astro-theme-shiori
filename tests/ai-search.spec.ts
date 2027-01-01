@@ -82,8 +82,8 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     const apiAddr = apiServer.address() as AddressInfo
     mockApiEndpoint = `http://127.0.0.1:${apiAddr.port}`
 
-    tempDir = await mkdtemp(join(tmpdir(), 'retypeset-pw-ai-search-'))
-    const configPath = join(tempDir, 'retypeset.config.yaml')
+    tempDir = await mkdtemp(join(tmpdir(), 'shiori-pw-ai-search-'))
+    const configPath = join(tempDir, 'shiori.config.yaml')
     const astroConfigPath = join(tempDir, 'astro.config.mjs')
     const outDir = join(tempDir, 'dist')
 
@@ -110,10 +110,10 @@ test.describe.serial('Cloudflare AI Search + Ask AI v2 integration', () => {
     await writeFile(
       astroConfigPath,
       [
-        `import retypeset from ${JSON.stringify(INTEGRATION_URL)}`,
+        `import shiori from ${JSON.stringify(INTEGRATION_URL)}`,
         'export default {',
         `  outDir: ${JSON.stringify(outDir)},`,
-        `  integrations: [retypeset({ config: ${JSON.stringify(configPath)}, ogCacheDir: false })],`,
+        `  integrations: [shiori({ config: ${JSON.stringify(configPath)}, ogCacheDir: false })],`,
         '}',
         '',
       ].join('\n'),

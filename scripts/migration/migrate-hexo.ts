@@ -9,6 +9,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import process from 'node:process'
 
 // Configuration - adjust paths as needed
 const HEXO_POSTS_DIR = '../Blog-src/source/_posts'
@@ -24,7 +25,7 @@ interface HexoFrontmatter {
   copyright?: string
 }
 
-function parseHexoFrontmatter(content: string): { frontmatter: HexoFrontmatter; body: string } {
+function parseHexoFrontmatter(content: string): { frontmatter: HexoFrontmatter, body: string } {
   const match = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/)
   if (!match) {
     throw new Error('Invalid frontmatter format')
@@ -45,7 +46,7 @@ function parseHexoFrontmatter(content: string): { frontmatter: HexoFrontmatter; 
   let arrayValues: string[] = []
 
   for (const line of lines) {
-    if (line.match(/^(\w+):/)) {
+    if (/^\w+:/.test(line)) {
       // Save previous array if exists
       if (inArray && currentKey) {
         (frontmatter as any)[currentKey] = arrayValues
@@ -60,7 +61,8 @@ function parseHexoFrontmatter(content: string): { frontmatter: HexoFrontmatter; 
       if (value) {
         (frontmatter as any)[currentKey] = value
       }
-    } else if (line.match(/^\s+-\s+/)) {
+    }
+    else if (/^\s+-\s+/.test(line)) {
       // Array item
       inArray = true
       const value = line.replace(/^\s+-\s+/, '').trim()
@@ -95,7 +97,7 @@ function convertToAstroFrontmatter(hexo: HexoFrontmatter): string {
     tags.forEach(tag => lines.push(`  - ${tag}`))
   }
 
-  // Categories (converted to tags in Astro/Retypeset)
+  // Categories (converted to tags in Astro/Shiori)
   if (hexo.categories) {
     const categories = Array.isArray(hexo.categories) ? hexo.categories : [hexo.categories]
     lines.push('categories:')
@@ -125,7 +127,8 @@ function migratePost(hexoPath: string, astroPath: string): void {
 
     fs.writeFileSync(astroPath, astroContent)
     console.log(`✓ Migrated: ${path.basename(hexoPath)}`)
-  } catch (error) {
+  }
+  catch (error) {
     console.error(`✗ Failed: ${path.basename(hexoPath)} - ${error}`)
   }
 }
@@ -167,7 +170,8 @@ function main(): void {
     try {
       migratePost(hexoPath, astroPath)
       success++
-    } catch {
+    }
+    catch {
       failed++
     }
   }

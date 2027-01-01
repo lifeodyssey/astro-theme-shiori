@@ -104,7 +104,7 @@ test('consumer build emits KaTeX stylesheet only on pages containing math markup
 
   await writeFile(
     join(root, 'astro.config.mjs'),
-    `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset()] })\n`,
+    `import { defineConfig } from 'astro/config'\nimport shiori from '../integration.ts'\nexport default defineConfig({ integrations: [shiori()] })\n`,
   )
 
   await writeFile(

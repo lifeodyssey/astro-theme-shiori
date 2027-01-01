@@ -9,15 +9,14 @@
  * pattern in Astro's router, so the built-ins are unaffected.
  */
 
+// @ts-ignore - virtual module provided by the integration
+import { dynamicCollections } from 'virtual:shiori/dynamic-collections'
 import Pagination from '@/components/Pagination.astro'
 import PostDate from '@/components/PostDate.astro'
 import { allLocales, base, defaultLocale } from '@/config'
 import { getLangFromLocale, getLangRouteParam } from '@/i18n/lang'
 import Layout from '@/layouts/Layout.astro'
 import { getDynamicEntries, getDynamicSlug } from '@/utils/dynamic-collections'
-// eslint-disable-next-line ts/ban-ts-comment
-// @ts-ignore - virtual module provided by the integration
-import { dynamicCollections } from 'virtual:retypeset/dynamic-collections'
 
 export async function getStaticPaths() {
   const paths: Array<{
@@ -49,13 +48,13 @@ const currentLang = getLangFromLocale(Astro.currentLocale)
 const entries = await getDynamicEntries(collection, currentLang)
 const totalPages = Math.max(1, Math.ceil(entries.length / PER_PAGE))
 const pageEntries = entries.slice(0, PER_PAGE)
-const baseUrl = (currentLang === defaultLocale ? '' : `/${currentLang}`) + `/${collection}/`
+const baseUrl = `${currentLang === defaultLocale ? '' : `/${currentLang}`}/${collection}/`
 const title = collection.charAt(0).toUpperCase() + collection.slice(1)
 ---
 
 <Layout postTitle={title}>
   <section class="mb-7.5">
-    <h1 class="mb-2 text-5 font-bold cjk:tracking-wide lg:text-6">
+    <h1 class="mb-2 text-5 font-bold lg:text-6 cjk:tracking-wide">
       {title}
     </h1>
     <div class="uno-decorative-line" />
@@ -65,14 +64,13 @@ const title = collection.charAt(0).toUpperCase() + collection.slice(1)
           <ul>
             {pageEntries.map((entry) => {
               const slug = getDynamicSlug(entry)
-              const href = (currentLang === defaultLocale ? '' : `/${currentLang}`)
-                + `/${collection}/${slug}`
+              const href = `${currentLang === defaultLocale ? '' : `/${currentLang}`}/${collection}/${slug}`
               return (
                 <li class="mb-5.5 lg:mb-7.5">
                   <HeadingTag class="inline transition-colors hover:c-primary">
                     <a
-                      class="cjk:tracking-wide lg:font-medium lg:text-4.25"
-                      href={(base ? base : '') + href}
+                      class="lg:text-4.25 lg:font-medium cjk:tracking-wide"
+                      href={`${base || ''}${href}`}
                     >
                       {entry.data.title}
                     </a>
@@ -98,7 +96,7 @@ const title = collection.charAt(0).toUpperCase() + collection.slice(1)
     <Pagination
       currentPage={1}
       totalPages={totalPages}
-      baseUrl={(base ? base : '') + baseUrl}
+      baseUrl={`${base || ''}${baseUrl}`}
       pagePrefix="page"
     />
   </section>

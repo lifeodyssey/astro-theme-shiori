@@ -20,13 +20,14 @@
  *   <CONTENT_DIR>/../.image-migration-manifest.json), CONCURRENCY (default 12)
  * Flags: --execute (default is dry-run: classify + report, no upload/rewrite)
  */
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { readFile, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import process from 'node:process'
-import fg from 'fast-glob'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import fg from 'fast-glob'
 
 const EXECUTE = process.argv.includes('--execute')
 const CONTENT_DIR = resolve(process.env.CONTENT_DIR || 'content')
@@ -49,7 +50,7 @@ const s3 = new S3Client({
   credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
 })
 
-const IMG_MD = /!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)[^)]*\)/g
+const IMG_MD = /!\[[^\]]*\]\(\s*(<[^>]+>|[^)\s]+)(?:\s[^)]*)?\)/g
 const IMG_HTML = /<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']/gi
 
 const EXT_BY_MIME = {
@@ -67,7 +68,8 @@ const EXT_BY_MIME = {
 
 function cleanUrl(raw) {
   let u = raw.trim()
-  if (u.startsWith('<') && u.endsWith('>')) u = u.slice(1, -1)
+  if (u.startsWith('<') && u.endsWith('>'))
+    u = u.slice(1, -1)
   return u
 }
 
@@ -85,8 +87,12 @@ function targetFor(url) {
   if (url.startsWith(FIGUREBED_PREFIX)) {
     const encodedPath = url.slice(FIGUREBED_PREFIX.length)
     let key
-    try { key = decodeURIComponent(encodedPath) }
-    catch { key = encodedPath }
+    try {
+      key = decodeURIComponent(encodedPath)
+    }
+    catch {
+      key = encodedPath
+    }
     return { key, publicUrl: `${PUBLIC_BASE}/${encodedPath}` }
   }
   // external
@@ -110,7 +116,8 @@ async function fetchWithRetry(url, tries = 3) {
       clearTimeout(timer)
       if (!res.ok) {
         lastErr = new Error(`HTTP ${res.status}`)
-        if (res.status >= 400 && res.status < 500 && res.status !== 429) break
+        if (res.status >= 400 && res.status < 500 && res.status !== 429)
+          break
         continue
       }
       const buf = Buffer.from(await res.arrayBuffer())
@@ -150,13 +157,15 @@ async function main() {
     lines.forEach((line, idx) => {
       for (const re of [IMG_MD, IMG_HTML]) {
         re.lastIndex = 0
-        let m
-        while ((m = re.exec(line))) {
+        let m = re.exec(line)
+        while (m) {
           const url = cleanUrl(m[1])
-          if (!isHttp(url)) continue
-          if (url.startsWith(PUBLIC_BASE)) continue // already migrated
-          if (!refs.has(url)) refs.set(url, [])
-          refs.get(url).push({ file, line: idx + 1 })
+          if (isHttp(url) && !url.startsWith(PUBLIC_BASE)) {
+            if (!refs.has(url))
+              refs.set(url, [])
+            refs.get(url).push({ file, line: idx + 1 })
+          }
+          m = re.exec(line)
         }
       }
     })
@@ -169,8 +178,14 @@ async function main() {
   manifest.uploaded ||= {}
   manifest.dead ||= {}
 
-  let figurebed = 0; let external = 0
-  for (const u of urls) (u.startsWith(FIGUREBED_PREFIX) ? figurebed++ : external++)
+  let figurebed = 0
+  let external = 0
+  for (const u of urls) {
+    if (u.startsWith(FIGUREBED_PREFIX))
+      figurebed++
+    else
+      external++
+  }
   console.error(`  Figurebed: ${figurebed} | external: ${external}`)
   console.error(`  Already in manifest: ${Object.keys(manifest.uploaded).length} uploaded, ${Object.keys(manifest.dead).length} dead`)
 
@@ -179,11 +194,18 @@ async function main() {
   }
 
   const dead = []
-  let uploaded = 0; let skipped = 0
+  let uploaded = 0
+  let skipped = 0
 
   await pool(urls, CONCURRENCY, async (url) => {
-    if (manifest.uploaded[url]) { skipped++; return }
-    if (manifest.dead[url]) { dead.push(url); return }
+    if (manifest.uploaded[url]) {
+      skipped++
+      return
+    }
+    if (manifest.dead[url]) {
+      dead.push(url)
+      return
+    }
     const t = targetFor(url)
     if (!EXECUTE) {
       // still probe to classify dead vs alive in dry-run
@@ -197,7 +219,8 @@ async function main() {
     }
     try {
       const { buf, contentType } = await fetchWithRetry(url)
-      const ct = contentType && contentType.startsWith('image/') ? contentType
+      const ct = contentType && contentType.startsWith('image/')
+        ? contentType
         : (Object.entries(EXT_BY_MIME).find(([, e]) => e === (t.ext || extFromUrl(url)))?.[0] || 'application/octet-stream')
       await s3.send(new PutObjectCommand({
         Bucket: R2_BUCKET,
@@ -219,7 +242,8 @@ async function main() {
     }
   })
 
-  if (EXECUTE) await writeFile(MANIFEST, JSON.stringify(manifest, null, 2))
+  if (EXECUTE)
+    await writeFile(MANIFEST, JSON.stringify(manifest, null, 2))
 
   console.error(`\nUpload: ${uploaded} new, ${skipped} already done, ${dead.length} dead/failed`)
 
@@ -227,7 +251,8 @@ async function main() {
   if (EXECUTE) {
     const map = manifest.uploaded
     const pairs = Object.entries(map).sort((a, b) => b[0].length - a[0].length)
-    let changedFiles = 0; let replacements = 0
+    let changedFiles = 0
+    let replacements = 0
     for (const file of files) {
       let text = await readFile(file, 'utf8')
       const before = text
@@ -238,7 +263,10 @@ async function main() {
           text = parts.join(newUrl)
         }
       }
-      if (text !== before) { await writeFile(file, text); changedFiles++ }
+      if (text !== before) {
+        await writeFile(file, text)
+        changedFiles++
+      }
     }
     console.error(`Rewrite: ${replacements} references across ${changedFiles} files`)
   }
@@ -266,4 +294,7 @@ async function main() {
   }, null, 2))
 }
 
-main().catch((e) => { console.error(e); process.exit(1) })
+main().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})

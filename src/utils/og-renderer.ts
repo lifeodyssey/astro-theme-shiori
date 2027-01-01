@@ -60,7 +60,7 @@ export function resolveOgWorkerUrl(themeRoot?: string): URL {
 
   try {
     const req = nodeModule.createRequire(import.meta.url)
-    const pkgRoot = dirname(req.resolve('retypeset-odyssey/package.json'))
+    const pkgRoot = dirname(req.resolve('astro-theme-shiori/package.json'))
     const fromPkg = join(pkgRoot, 'src/utils/og-worker.ts')
     if (existsSync(fromPkg)) {
       return pathToFileURL(fromPkg)
@@ -97,6 +97,29 @@ export async function renderOgImage(
   return bytes
 }
 
+async function prepareWorkerSource(workerUrl: URL): Promise<string | undefined> {
+  const workerPath = workerUrl.protocol === 'file:' ? fileURLToPath(workerUrl) : ''
+  const isTsWorker = workerPath.endsWith('.ts')
+  const hasNativeTsSupport = Boolean((process.features as { typescript?: string | boolean }).typescript)
+  if (!isTsWorker || (!workerPath.includes('node_modules') && hasNativeTsSupport)) {
+    return undefined
+  }
+  if (typeof nodeModule.stripTypeScriptTypes !== 'function') {
+    throw new TypeError('Node.js >= 22.18.0 (or stripTypeScriptTypes support) is required to run the OG TypeScript worker')
+  }
+  return nodeModule.stripTypeScriptTypes(await readFile(workerPath, 'utf8'))
+}
+
+function spawnOgWorker(workerUrl: URL, evalWorkerCode: string | undefined): Worker {
+  if (evalWorkerCode !== undefined) {
+    return new Worker(evalWorkerCode, {
+      eval: true,
+      workerData: { moduleUrl: workerUrl.href },
+    })
+  }
+  return new Worker(workerUrl)
+}
+
 /**
  * Render a batch of cache-missed OG images in parallel across a bounded
  * `node:worker_threads` pool, terminating all workers when the batch finishes.
@@ -115,21 +138,7 @@ export async function renderOgImagesInPool(
   const maxWorkers = Math.max(1, poolOptions.maxWorkers ?? MAX_OG_WORKERS)
   const workerCount = Math.min(availableParallelism(), maxWorkers, tasks.length)
   const workerUrl = poolOptions.workerUrl ?? resolveOgWorkerUrl(poolOptions.themeRoot)
-  const workerPath = workerUrl.protocol === 'file:' ? fileURLToPath(workerUrl) : ''
-  const isTsWorker = workerPath.endsWith('.ts')
-  // Node disallows native type-stripping for `.ts` files under `node_modules`,
-  // and older Node 22 runtimes (<22.18) lack unflagged TS worker support.
-  // Strip types in memory via `stripTypeScriptTypes` and run an eval worker
-  // when needed, passing `moduleUrl` so dependencies resolve from the theme package.
-  const hasNativeTsSupport = Boolean((process.features as { typescript?: string | boolean }).typescript)
-  const useEvalWorker = isTsWorker && (workerPath.includes('node_modules') || !hasNativeTsSupport)
-  let evalWorkerCode: string | undefined
-  if (useEvalWorker) {
-    if (typeof nodeModule.stripTypeScriptTypes !== 'function') {
-      throw new TypeError('Node.js >= 22.18.0 (or stripTypeScriptTypes support) is required to run the OG TypeScript worker')
-    }
-    evalWorkerCode = nodeModule.stripTypeScriptTypes(await readFile(workerPath, 'utf8'))
-  }
+  const evalWorkerCode = await prepareWorkerSource(workerUrl)
   const workers: Worker[] = []
 
   try {
@@ -151,48 +160,37 @@ export async function renderOgImagesInPool(
           return
         }
         const taskId = nextTaskIndex++
-        worker.postMessage({
-          id: taskId,
-          options: tasks[taskId].options,
-        })
+        worker.postMessage({ id: taskId, options: tasks[taskId].options })
+      }
+
+      const handleMessage = (worker: Worker, message: WorkerResponse) => {
+        if (settled) {
+          return
+        }
+        if (message.error || !message.bytes) {
+          fail(new Error(message.error ?? 'OG worker returned empty image bytes'))
+          return
+        }
+        results.set(tasks[message.id].key, message.bytes)
+        completedCount += 1
+        if (completedCount === tasks.length) {
+          settled = true
+          resolveAll()
+          return
+        }
+        dispatchNext(worker)
       }
 
       for (let i = 0; i < workerCount; i++) {
-        const worker = evalWorkerCode !== undefined
-          ? new Worker(evalWorkerCode, {
-              eval: true,
-              workerData: { moduleUrl: workerUrl.href },
-            })
-          : new Worker(workerUrl)
+        const worker = spawnOgWorker(workerUrl, evalWorkerCode)
         workers.push(worker)
-
-        worker.on('message', (message: WorkerResponse) => {
-          if (settled) {
-            return
-          }
-          if (message.error || !message.bytes) {
-            fail(new Error(message.error ?? 'OG worker returned empty image bytes'))
-            return
-          }
-          const task = tasks[message.id]
-          results.set(task.key, message.bytes)
-          completedCount += 1
-          if (completedCount === tasks.length) {
-            settled = true
-            resolveAll()
-            return
-          }
-          dispatchNext(worker)
-        })
-
+        worker.on('message', (message: WorkerResponse) => handleMessage(worker, message))
         worker.on('error', fail)
-
         worker.on('exit', (code) => {
           if (!settled) {
             fail(new Error(`OG worker exited unexpectedly with code ${code}`))
           }
         })
-
         dispatchNext(worker)
       }
     })

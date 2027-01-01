@@ -16,6 +16,14 @@ type PostEntry = CollectionEntry<'posts'>
 type NoteEntry = CollectionEntry<'notes'>
 type JournalEntry = CollectionEntry<'journals'>
 
+test('blank author summaries fall back only in list excerpts, without fabricating media copy', () => {
+  const entry = { data: { lang: 'en', description: '   ' }, body: 'A readable opening paragraph.\n\n<!-- more -->\n\nFurther text.' }
+  assert.equal(getEntryDescription(entry, 'list'), 'A readable opening paragraph.')
+  assert.equal(getEntryDescription(entry, 'meta'), '   ')
+  assert.equal(getEntryDescription(entry, 'feed'), '   ')
+  assert.equal(getEntryDescription({ data: { lang: 'en' }, body: '![A photo](/photo.jpg)' }, 'list'), '')
+})
+
 function makeEntry<T extends PostEntry | NoteEntry | JournalEntry>(
   body: string | undefined,
   data: { description?: string, lang?: string } = {},

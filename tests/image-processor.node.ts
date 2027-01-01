@@ -10,7 +10,7 @@ import { unified } from '@astrojs/markdown-remark'
 import { parse } from 'node-html-parser'
 import remarkDirective from 'remark-directive'
 import sharp from 'sharp'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 import { rehypeImageProcessor } from '../src/plugins/rehype-image-processor.mjs'
 import { remarkContainerDirectives } from '../src/plugins/remark-container-directives.mjs'
 import {
@@ -357,8 +357,8 @@ test('resolveImageDimensionsConfig applies env > option > default precedence and
 
   const envOptIn = resolveImageDimensionsConfig({
     env: {
-      RETYPESET_IMAGE_DIMENSIONS_REMOTE: 'true',
-      RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS: '120000',
+      SHIORI_IMAGE_DIMENSIONS_REMOTE: 'true',
+      SHIORI_IMAGE_DIMENSIONS_CACHE_TTL_MS: '120000',
     },
     option: { remote: false, cacheTtlMs: 60_000 },
     projectRoot,
@@ -366,11 +366,22 @@ test('resolveImageDimensionsConfig applies env > option > default precedence and
   assert.equal(envOptIn.remote, true)
   assert.equal(envOptIn.cacheTtlMs, 120_000)
 
+  const legacyEnvFallback = resolveImageDimensionsConfig({
+    env: {
+      RETYPESET_IMAGE_DIMENSIONS_REMOTE: 'true',
+      RETYPESET_IMAGE_DIMENSIONS_CACHE_TTL_MS: '90000',
+    },
+    option: { remote: false, cacheTtlMs: 60_000 },
+    projectRoot,
+  })
+  assert.equal(legacyEnvFallback.remote, true)
+  assert.equal(legacyEnvFallback.cacheTtlMs, 90_000)
+
   const envOffline = resolveImageDimensionsConfig({
     env: {
-      RETYPESET_IMAGE_DIMENSIONS_CACHE: 'custom/dims.json',
-      RETYPESET_IMAGE_DIMENSIONS_OFFLINE: '1',
-      RETYPESET_IMAGE_DIMENSIONS_REMOTE: 'true',
+      SHIORI_IMAGE_DIMENSIONS_CACHE: 'custom/dims.json',
+      SHIORI_IMAGE_DIMENSIONS_OFFLINE: '1',
+      SHIORI_IMAGE_DIMENSIONS_REMOTE: 'true',
     },
     option: { remote: true },
     projectRoot,
@@ -380,8 +391,8 @@ test('resolveImageDimensionsConfig applies env > option > default precedence and
 
   const envDisabled = resolveImageDimensionsConfig({
     env: {
-      RETYPESET_IMAGE_DIMENSIONS: '0',
-      RETYPESET_IMAGE_DIMENSIONS_CACHE: 'false',
+      SHIORI_IMAGE_DIMENSIONS: '0',
+      SHIORI_IMAGE_DIMENSIONS_CACHE: 'false',
     },
     option: true,
     projectRoot,
@@ -419,7 +430,7 @@ test('classifyImageSource skips non-HTTP schemes, Windows drive paths, and empty
 })
 
 test('resolves local images via sharp (public/ and relative to markdown file) and swaps EXIF-rotated dimensions', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-img-local-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-img-local-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   const publicDir = join(root, 'public')
@@ -491,7 +502,7 @@ test('resolves local images via sharp (public/ and relative to markdown file) an
 })
 
 test('resolves mocked remote images from streaming headers without downloading multi-MB bodies, with concurrency cap and deduplication', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-img-remote-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-img-remote-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   const [pngBuf, exifJpegBuf, webpBuf] = await Promise.all([
@@ -822,7 +833,7 @@ test('SSRF guard blocks private/reserved IPs, internal hostnames, private DNS re
 })
 
 test('handles timeouts, HTTP errors, invalid schemes, and read-only cache gracefully without crashing', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-img-fallback-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-img-fallback-'))
   t.after(async () => {
     await chmod(join(root, 'readonly'), 0o755).catch(() => undefined)
     await rm(root, { recursive: true, force: true })
@@ -883,13 +894,13 @@ test('handles timeouts, HTTP errors, invalid schemes, and read-only cache gracef
 })
 
 test('regression: integration wires rehypeImageProcessor with local resolution enabled and remote probing off by default, flushing once on astro:build:generated', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-img-integration-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-img-integration-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   await mkdir(join(root, 'public/images'), { recursive: true })
   await writeFile(join(root, 'public/images/check.png'), await makePngBuffer(320, 180))
 
-  const integration = retypeset()
+  const integration = shiori()
   const setupHook = integration.hooks['astro:config:setup']!
   const doneHook = integration.hooks['astro:config:done']!
   const generatedHook = integration.hooks['astro:build:generated']!

@@ -2,7 +2,7 @@ export const DEFAULT_ARTICLE_COLLECTIONS = ['posts', 'notes', 'journals'] as con
 
 const HIRAGANA_KATAKANA_REGEX = /[\u3040-\u309F\u30A0-\u30FF\uFF66-\uFF9F]/
 const CJK_HANZI_REGEX = /[\u4E00-\u9FFF]/
-const RELATIVE_URL_BASE = 'https://retypeset.local'
+const RELATIVE_URL_BASE = 'https://shiori.local'
 const RFC3986_UNRESERVED_ASCII = /^[\w.~-]$/
 
 const LANGUAGE_BADGE_MAP: Record<string, string> = {

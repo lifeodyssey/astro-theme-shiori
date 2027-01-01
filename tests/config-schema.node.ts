@@ -199,8 +199,8 @@ test('color.light.muted and color.dark.muted fall back to verified defaults when
   delete input.color.dark.muted
 
   const withDefaults = ThemeConfigSchema.parse(input)
-  assert.equal(withDefaults.color.light.muted, 'oklch(52% 0.005 298)')
-  assert.equal(withDefaults.color.dark.muted, 'oklch(64% 0.005 298)')
+  assert.equal(withDefaults.color.light.muted, 'oklch(0.49105105 0.00336889 128.53699206)')
+  assert.equal(withDefaults.color.dark.muted, 'oklch(0.74191438 0.00479598 134.85881955)')
 
   const overridden = ThemeConfigSchema.parse({
     ...input,

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { parse } from 'node-html-parser'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 
 const execFile = promisify(execFileCallback)
 const CANARY_KEY = 'CANARY_APIFLASH_KEY_00000000'
@@ -29,16 +29,16 @@ async function collectHtmlFiles(dir: string): Promise<string[]> {
 }
 
 test('deprecated seo.apiflashKey warns and is stripped from virtual config', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-apiflash-hook-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-apiflash-hook-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   await writeFile(
-    join(root, 'retypeset.config.yaml'),
+    join(root, 'shiori.config.yaml'),
     `seo:\n  apiflashKey: "${CANARY_KEY}"\n`,
     'utf8',
   )
 
-  const hook = retypeset().hooks['astro:config:setup']!
+  const hook = shiori().hooks['astro:config:setup']!
   type HookContext = Parameters<typeof hook>[0]
   const config = { root: pathToFileURL(`${root}/`) } as AstroConfig
   let update: Parameters<HookContext['updateConfig']>[0] | undefined
@@ -72,19 +72,19 @@ test('deprecated seo.apiflashKey warns and is stripped from virtual config', asy
     name?: string
     load?: (id: string) => string | undefined
   }>
-  const virtualConfigPlugin = plugins.find(plugin => plugin?.name === 'retypeset-config-loader')
-  assert.ok(virtualConfigPlugin?.load, 'retypeset-config-loader plugin must be registered')
+  const virtualConfigPlugin = plugins.find(plugin => plugin?.name === 'shiori-config-loader')
+  assert.ok(virtualConfigPlugin?.load, 'shiori-config-loader plugin must be registered')
 
-  const virtualCode = virtualConfigPlugin.load('\0virtual:retypeset/config')
+  const virtualCode = virtualConfigPlugin.load('\0virtual:shiori/config')
   assert.ok(virtualCode, 'virtual config module must return code')
   assert.ok(!virtualCode.includes(CANARY_KEY), 'virtual config module must not serialize apiflashKey')
 })
 
 test('production build never leaks seo.apiflashKey and uses /og/site.png on non-post pages', async (t) => {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-apiflash-build-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-apiflash-build-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const outDir = join(tempDir, 'dist')
   const repoRoot = fileURLToPath(new URL('../', import.meta.url))
@@ -99,10 +99,10 @@ test('production build never leaks seo.apiflashKey and uses /og/site.png on non-
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(integrationUrl)}`,
+      `import shiori from ${JSON.stringify(integrationUrl)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
-      `  integrations: [retypeset({ config: ${JSON.stringify(configPath)} })],`,
+      `  integrations: [shiori({ config: ${JSON.stringify(configPath)} })],`,
       '}',
       '',
     ].join('\n'),
@@ -135,8 +135,8 @@ test('production build never leaks seo.apiflashKey and uses /og/site.png on non-
     const doc = parse(html)
     const ogImage = doc.querySelector('meta[property="og:image"]')?.getAttribute('content')
     const twitterImage = doc.querySelector('meta[name="twitter:image"]')?.getAttribute('content')
-    assert.equal(ogImage, 'https://zhenjia.dev/og/site.png', `${page} og:image must point to /og/site.png`)
-    assert.equal(twitterImage, 'https://zhenjia.dev/og/site.png', `${page} twitter:image must point to /og/site.png`)
+    assert.equal(ogImage, 'https://example.com/og/site.png', `${page} og:image must point to /og/site.png`)
+    assert.equal(twitterImage, 'https://example.com/og/site.png', `${page} twitter:image must point to /og/site.png`)
   }
 
   await access(join(outDir, 'og', 'site.png'))

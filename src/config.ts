@@ -7,14 +7,14 @@ import { ThemeConfigSchema } from './config-schema'
  * Two modes:
  *
  * 1. **Theme dev mode** (this file is read directly via `@/config`).
- *    Happens when developing retypeset-odyssey itself or when no consumer
+ *    Happens when developing astro-theme-shiori itself or when no consumer
  *    project is in play. The inline `defaults` object below acts as the
  *    fallback configuration.
  *
- * 2. **Consumer mode** (this file is replaced by `virtual:retypeset/config`).
+ * 2. **Consumer mode** (this file is replaced by `virtual:shiori/config`).
  *    The integration installs a Vite `resolveId` hook that re-routes `@/config`
  *    to a virtual module whose contents are computed from the consumer's
- *    `retypeset.config.yaml` deep-merged on top of `default-config.yaml`. The
+ *    `shiori.config.yaml` deep-merged on top of `default-config.yaml`. The
  *    inline defaults below are therefore never read in consumer builds.
  *
  * Why inline TS defaults instead of `readFileSync('default-config.yaml')`?
@@ -32,36 +32,36 @@ import { ThemeConfigSchema } from './config-schema'
 
 const defaults = {
   site: {
-    title: 'Life Odyssey',
+    title: 'Shiori',
     subtitle: '',
-    description: 'A personal blog about life, technology, and reflections.',
-    i18nTitle: true,
-    author: 'Zhenjia',
-    url: 'https://zhenjia.dev',
+    description: 'A quiet, typography-first multilingual blog built with Astro and Shiori.',
+    i18nTitle: false,
+    author: 'Shiori Author',
+    url: 'https://example.com',
     base: '/',
     favicon: '/icons/favicon.svg',
   },
   color: {
     mode: 'light' as const,
     light: {
-      primary: 'oklch(25% 0.005 298)',
-      secondary: 'oklch(40% 0.005 298)',
-      muted: 'oklch(52% 0.005 298)',
-      background: 'oklch(96% 0.005 298)',
-      highlight: 'oklch(0.93 0.195089 103.2532 / 0.5)',
+      primary: 'oklch(0.21191607 0.00247065 145.48758214)',
+      secondary: 'oklch(0.31179271 0.00224400 145.52146227)',
+      muted: 'oklch(0.49105105 0.00336889 128.53699206)',
+      background: 'oklch(0.99051425 0.00263329 106.44734969)',
+      highlight: 'oklch(0.75495524 0.14713397 28.49015736 / 0.55)',
     },
     dark: {
-      primary: 'oklch(92% 0.005 298)',
-      secondary: 'oklch(77% 0.005 298)',
-      muted: 'oklch(64% 0.005 298)',
-      background: 'oklch(22% 0.005 298)',
-      highlight: 'oklch(0.78 0.15 80 / 0.28)',
+      primary: 'oklch(0.95402629 0.00531169 106.49974433)',
+      secondary: 'oklch(0.87753285 0.00420232 121.56968352)',
+      muted: 'oklch(0.74191438 0.00479598 134.85881955)',
+      background: 'oklch(0.21710894 0.00248997 247.94110117)',
+      highlight: 'oklch(0.75495524 0.14713397 28.49015736 / 0.36)',
     },
   },
   global: {
     locale: 'zh',
     moreLocales: ['en', 'ja'],
-    fontStyle: 'sans' as const,
+    fontStyle: 'serif' as const,
     dateFormat: 'YYYY-MM-DD' as const,
     toc: true,
     katex: true,
@@ -82,7 +82,7 @@ const defaults = {
     },
     twikoo: { envId: '' },
     waline: {
-      serverURL: 'https://retypeset-comment.radishzz.cc',
+      serverURL: '',
       emoji: ['https://unpkg.com/@waline/emojis@1.2.0/tw-emoji'],
       search: false,
       imageUploader: false,
@@ -94,7 +94,7 @@ const defaults = {
     googleAnalyticsID: '',
     filterGaCrawler: false,
     umamiAnalyticsID: '',
-    cloudflareAnalyticsToken: 'b73119196a9f488289a1214cc86f0df8',
+    cloudflareAnalyticsToken: '',
     follow: { feedID: '', userID: '' },
     llms: {
       featured: [],
@@ -120,14 +120,16 @@ const defaults = {
   footer: {
     links: [
       { name: 'RSS', url: '/atom.xml' },
-      { name: 'GitHub', url: 'https://github.com/lifeodyssey' },
     ],
-    startYear: 2016,
+    startYear: 2026,
   },
   collections: {
     posts: { enabled: true },
     notes: { enabled: true },
     journals: { enabled: true },
+  },
+  og: {
+    brandImage: '',
   },
   preload: {
     imageHostURL: '',

@@ -1,8 +1,10 @@
 {
-  "name": "retypeset-odyssey",
+  "name": "astro-theme-shiori",
   "type": "module",
-  "version": "0.4.2",
-  "description": "Trilingual (zh/en/ja) Astro blog theme, usable as a standalone template or an installable npm package for content-only repos. Forked from astro-theme-retypeset; adds npm packaging, folder-based collections, Hexo migration, and agent-facing docs (AI_USAGE.md, a Claude Skill, and build-time llms.txt).",
+  "version": "0.5.0",
+  "packageManager": "pnpm@10.26.0",
+  "description": "Shiori (栞) — a trilingual (zh/en/ja) editorial Astro blog theme, usable as a standalone template or an installable npm package for content-only repos. Originally forked from astro-theme-retypeset; adds npm packaging, folder-based collections, CanvasKit OG cards, Hexo migration, and agent-facing docs (AI_USAGE.md, a Claude Skill, and build-time llms.txt).",
+  "repository": "https://github.com/lifeodyssey/astro-theme-shiori",
   "keywords": [
     "astro",
     "astro-theme",
@@ -10,13 +12,11 @@
     "theme",
     "i18n",
     "typography",
-    "retypeset",
+    "shiori",
     "llms-txt",
     "agent-skill",
     "ai-friendly"
   ],
-  "packageManager": "pnpm@10.26.0",
-  "repository": "https://github.com/lifeodyssey/retypeset-odyssey",
   "exports": {
     ".": "./integration.ts",
     "./integration": "./integration.ts",
@@ -26,21 +26,24 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "src",
-    "public",
+    "AI_USAGE.md",
     "assets/og-fonts",
-    "patches",
-    "scripts",
-    "integration.ts",
-    "static-assets.ts",
-    "discover-collections.ts",
     "astro.config.ts",
-    "tsconfig.json",
-    "uno.config.ts",
     "default-config.yaml",
+    "discover-collections.ts",
+    "integration.ts",
+    "patches",
+    "public",
+    "scripts",
     "skill",
-    "AI_USAGE.md"
+    "src",
+    "static-assets.ts",
+    "tsconfig.json",
+    "uno.config.ts"
   ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
     "dev": "astro check && astro dev",
     "build": "pnpm generate-legacy-redirects && astro check && astro build && pnpm apply-lqip",
@@ -72,6 +75,9 @@
     "test:contrast-tokens": "tsx --test tests/contrast-tokens.node.ts",
     "test:ui-polish": "tsx --test tests/ui-polish.node.ts",
     "test:og": "tsx --test tests/og.node.ts",
+    "test:shiori-rename-ogimage": "tsx --test tests/shiori-rename-ogimage.node.ts",
+    "test:reading-history-controller": "node --experimental-vm-modules --test tests/reading-history-controller.node.ts",
+    "test:article-find": "tsx --test tests/article-find.node.ts",
     "test:description": "tsx --test tests/description.node.ts",
     "test:reading-time": "tsx --test tests/reading-time.node.ts",
     "test:feed-security": "tsx --test tests/feed-security.node.ts",
@@ -157,18 +163,18 @@
   },
   "pnpm": {
     "overrides": {
-      "deepmerge-ts": "8.0.2",
-      "svgo": "4.1.0",
-      "sharp": "0.35.5",
-      "katex": "0.19.1",
-      "vite": ">=8.3.7",
-      "dompurify": ">=3.5.0",
-      "undici": ">=8.12.2",
+      "@emnapi/runtime": "1.11.3",
       "cross-spawn": ">=7.1.1",
-      "terser": ">=5.51.3",
-      "semver": ">=7.8.6",
+      "deepmerge-ts": "8.0.2",
+      "dompurify": ">=3.5.0",
       "fast-uri": ">=3.1.9",
-      "@emnapi/runtime": "1.11.3"
+      "katex": "0.19.1",
+      "semver": ">=7.8.6",
+      "sharp": "0.35.5",
+      "svgo": "4.1.0",
+      "terser": ">=5.51.3",
+      "undici": ">=8.12.2",
+      "vite": ">=8.3.7"
     }
   },
   "simple-git-hooks": {
@@ -176,8 +182,5 @@
   },
   "lint-staged": {
     "*.{js,mjs,ts,astro}": "eslint --fix"
-  },
-  "engines": {
-    "node": ">=22.18.0"
   }
 }

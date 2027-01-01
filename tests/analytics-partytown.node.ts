@@ -9,19 +9,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import vm from 'node:vm'
 import { parse } from 'node-html-parser'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 
 const execFile = promisify(execFileCallback)
 
 async function runSetupHook(t: { after: (fn: () => Promise<void>) => void }, yamlContent?: string) {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-partytown-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-partytown-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   if (yamlContent !== undefined) {
-    await writeFile(join(root, 'retypeset.config.yaml'), yamlContent, 'utf8')
+    await writeFile(join(root, 'shiori.config.yaml'), yamlContent, 'utf8')
   }
 
-  const hook = retypeset().hooks['astro:config:setup']!
+  const hook = shiori().hooks['astro:config:setup']!
   type HookContext = Parameters<typeof hook>[0]
   const config = { root: pathToFileURL(`${root}/`) } as AstroConfig
   let update: Parameters<HookContext['updateConfig']>[0] | undefined
@@ -83,10 +83,10 @@ test('registers Partytown without GA4 forwarders when umamiAnalyticsID is config
 })
 
 test('GA4 build renders plain async and inline scripts without Partytown assets or bootstrap', async (t) => {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-ga4-build-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-ga4-build-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const outDir = join(tempDir, 'dist')
   const repoRoot = fileURLToPath(new URL('../', import.meta.url))
@@ -101,10 +101,10 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(integrationUrl)}`,
+      `import shiori from ${JSON.stringify(integrationUrl)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
-      `  integrations: [retypeset({ config: ${JSON.stringify(configPath)} })],`,
+      `  integrations: [shiori({ config: ${JSON.stringify(configPath)} })],`,
       '}',
       '',
     ].join('\n'),
@@ -147,7 +147,7 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
     search: '',
   }
   const mockDocument = {
-    title: 'Home | Retypeset',
+    title: 'Home | Shiori',
     addEventListener(event: string, listener: () => void) {
       listeners[event] ??= []
       listeners[event].push(listener)
@@ -181,14 +181,14 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
   mockLocation.href = 'https://zhenjia.dev/posts/hello?ref=home'
   mockLocation.pathname = '/posts/hello'
   mockLocation.search = '?ref=home'
-  mockDocument.title = 'Hello | Retypeset'
+  mockDocument.title = 'Hello | Shiori'
   for (const listener of listeners['astro:page-load']) {
     listener()
   }
   mockLocation.href = 'https://zhenjia.dev/about'
   mockLocation.pathname = '/about'
   mockLocation.search = ''
-  mockDocument.title = 'About | Retypeset'
+  mockDocument.title = 'About | Shiori'
   for (const listener of listeners['astro:page-load']) {
     listener()
   }
@@ -199,17 +199,17 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
     ['event', 'page_view', {
       page_location: 'https://zhenjia.dev/',
       page_path: '/',
-      page_title: 'Home | Retypeset',
+      page_title: 'Home | Shiori',
     }],
     ['event', 'page_view', {
       page_location: 'https://zhenjia.dev/posts/hello?ref=home',
       page_path: '/posts/hello?ref=home',
-      page_title: 'Hello | Retypeset',
+      page_title: 'Hello | Shiori',
     }],
     ['event', 'page_view', {
       page_location: 'https://zhenjia.dev/about',
       page_path: '/about',
-      page_title: 'About | Retypeset',
+      page_title: 'About | Shiori',
     }],
   ])
 
@@ -219,10 +219,10 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
 })
 
 test('GA4 build with customGoogleAnalyticsJS preserves transport_url alongside send_page_view: false', async (t) => {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-ga4-custom-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-ga4-custom-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const outDir = join(tempDir, 'dist')
   const repoRoot = fileURLToPath(new URL('../', import.meta.url))
@@ -244,10 +244,10 @@ test('GA4 build with customGoogleAnalyticsJS preserves transport_url alongside s
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(integrationUrl)}`,
+      `import shiori from ${JSON.stringify(integrationUrl)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
-      `  integrations: [retypeset({ config: ${JSON.stringify(configPath)} })],`,
+      `  integrations: [shiori({ config: ${JSON.stringify(configPath)} })],`,
       '}',
       '',
     ].join('\n'),

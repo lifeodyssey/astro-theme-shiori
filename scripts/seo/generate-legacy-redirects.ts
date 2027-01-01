@@ -67,7 +67,7 @@ function stripQuotes(value: string): string {
 }
 
 function parseBoolean(value: string): boolean {
-  return /^(true|1|yes)$/i.test(value.trim())
+  return /^(?:true|1|yes)$/i.test(value.trim())
 }
 
 function getFrontmatter(content: string): string {
@@ -198,7 +198,8 @@ function resolveAbbrlinkOwners(groupedEntries: Map<string, ContentEntry[]>): Map
     if (override) {
       if (candidateSet.has(override)) {
         owner = override
-      } else {
+      }
+      else {
         ownershipWarnings.push(
           `override_miss: ${abbrlink} => ${override} (candidates: ${candidates.join(', ')})`,
         )

@@ -1,13 +1,13 @@
 name: Publish to npm
 
-# Releases retypeset-odyssey to npm using npm Trusted Publishing (OIDC).
+# Releases astro-theme-shiori to npm using npm Trusted Publishing (OIDC).
 # No NPM_TOKEN secret required — the workflow proves its identity to the
 # npm registry via a short-lived token GitHub Actions issues for this run.
 #
 # Trust must be configured once on the npm side:
-#   https://www.npmjs.com/package/retypeset-odyssey/access
+#   https://www.npmjs.com/package/astro-theme-shiori/access
 #   → Trusted Publishers → Add → GitHub Actions
-#   → Owner: lifeodyssey, Repo: retypeset-odyssey, Workflow: publish.yml
+#   → Owner: lifeodyssey, Repo: astro-theme-shiori, Workflow: publish.yml
 #
 # Two ways to trigger:
 #   1. Tag-based:  git tag v0.2.0 && git push --tags
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       version_bump:
-        description: 'Semver bump (only when manually triggered; ignored on tag push)'
+        description: Semver bump (only when manually triggered; ignored on tag push)
         type: choice
         required: true
         default: patch
@@ -31,7 +31,7 @@ on:
           - minor
           - major
       dry_run:
-        description: 'Skip the actual publish step'
+        description: Skip the actual publish step
         type: boolean
         default: false
 
@@ -103,7 +103,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # to commit the version bump and push the tag
+      contents: write # to commit the version bump and push the tag
 
     steps:
       - name: Checkout
@@ -135,7 +135,7 @@ jobs:
     if: ${{ always() && !cancelled() && !inputs.dry_run && needs.build.result == 'success' && (needs.version-bump.result == 'success' || needs.version-bump.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
-      id-token: write   # required for OIDC / Trusted Publishing
+      id-token: write # required for OIDC / Trusted Publishing
 
     steps:
       # Node 24 ships with npm >= 11.5.1, which supports npm Trusted Publishing (OIDC)
@@ -163,7 +163,7 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          echo "## Published retypeset-odyssey@$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Published astro-theme-shiori@$VERSION" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- npm: https://www.npmjs.com/package/retypeset-odyssey/v/$VERSION" >> "$GITHUB_STEP_SUMMARY"
-          echo "- provenance: https://www.npmjs.com/package/retypeset-odyssey?activeTab=code" >> "$GITHUB_STEP_SUMMARY"
+          echo "- npm: https://www.npmjs.com/package/astro-theme-shiori/v/$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          echo "- provenance: https://www.npmjs.com/package/astro-theme-shiori?activeTab=code" >> "$GITHUB_STEP_SUMMARY"

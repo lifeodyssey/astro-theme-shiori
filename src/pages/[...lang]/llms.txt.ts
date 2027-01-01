@@ -14,6 +14,7 @@ import {
   publicPostUrl,
   publicSiteUrl,
 } from '@/utils/llms'
+import { resolveLocalizedSiteText, resolveSiteTitle } from '@/utils/site-meta'
 
 export function getStaticPaths() {
   return allLocales.map(lang => ({
@@ -40,8 +41,8 @@ export const GET: APIRoute = async ({ params, site }) => {
   const { title, description, i18nTitle, author } = themeConfig.site
   const currentUI = ui[lang] ?? ui[defaultLocale]
 
-  const siteTitle = i18nTitle && currentUI?.title ? currentUI.title : title
-  const siteDescription = i18nTitle && currentUI?.description ? currentUI.description : description
+  const siteTitle = resolveSiteTitle(title, currentUI?.title, i18nTitle)
+  const siteDescription = resolveLocalizedSiteText(description, currentUI?.description, lang, i18nTitle, true)
 
   const fullTextUrl = publicSiteUrl(getLocalizedPath('/llms-full.txt', lang), site)
   const aboutUrl = publicSiteUrl(getLocalizedPath('/about', lang), site)

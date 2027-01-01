@@ -12,7 +12,7 @@ const execFileAsync = promisify(execFile)
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const ASTRO_BIN = join(REPO_ROOT, 'node_modules/.bin/astro')
 const TSX_BIN = join(REPO_ROOT, 'node_modules/.bin/tsx')
-const LQIP_SAMPLE_IMAGE = join(REPO_ROOT, 'assets/images/v1/retypeset-en-desktop.webp')
+const LQIP_SAMPLE_IMAGE = join(REPO_ROOT, 'assets/images/v1/shiori-en-desktop.webp')
 
 const FORBIDDEN_LAYOUT_PATTERNS = [
   '#twikoo',
@@ -39,7 +39,8 @@ const REQUIRED_UNOCSS_RULES: ReadonlyArray<readonly [label: string, pattern: Reg
   ['--un-preset-theme-colors-background', /--un-preset-theme-colors-background\s*:/],
   ['--un-preset-theme-colors-primary', /--un-preset-theme-colors-primary\s*:/],
   ['.hidden utility', /\.hidden(?:[,[\s][^{]*)?\{[^}]*display\s*:\s*none/],
-  ['.h-10 utility', /\.h-10(?:[,[\s][^{]*)?\{[^}]*height\s*:\s*2\.5rem/],
+  ['44px control token', /--book-hit\s*:\s*2\.75rem/],
+  ['.shell-action control height', /\.shell-action(?:[,[\s][^{]*)?\{[^}]*height\s*:\s*var\(--book-hit\)/],
 ]
 
 function isRedirectStub(doc: ReturnType<typeof parse>): boolean {
@@ -99,7 +100,7 @@ async function createConsumerFixture(root: string, configYaml?: string): Promise
 
   await writeFile(
     join(root, 'astro.config.mjs'),
-    `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset()] })\n`,
+    `import { defineConfig } from 'astro/config'\nimport shiori from '../integration.ts'\nexport default defineConfig({ integrations: [shiori()] })\n`,
   )
 
   await writeFile(
@@ -108,7 +109,7 @@ async function createConsumerFixture(root: string, configYaml?: string): Promise
   )
 
   if (configYaml) {
-    await writeFile(join(root, 'retypeset.config.yaml'), configYaml)
+    await writeFile(join(root, 'shiori.config.yaml'), configYaml)
   }
 
   await writeFile(
@@ -137,6 +138,13 @@ lang: en
 Hello world from a sample note.
 `,
   )
+
+  for (const toc of [true, false]) {
+    await writeFile(
+      join(root, `content/posts/toc-${toc}.md`),
+      `---\ntitle: TOC ${toc}\npublished: 2026-01-01\nlang: en\ntoc: ${toc}\n---\n\n## First section\n\nA complete readable paragraph.\n\n### Nested section\n\nThe nested section remains addressable.\n`,
+    )
+  }
 
   await writeFile(
     join(root, 'content/journals/sample-journal.md'),
@@ -232,6 +240,16 @@ test('consumer build scopes prose stylesheets, preserves LQIP CSS after apply-lq
 
   await createConsumerFixture(root)
   await buildConsumerFixture(root)
+
+  for (const [slug, hasToc] of [['sample-post', false], ['toc-false', false], ['toc-true', true]] as const) {
+    const post = parse(await readFile(join(root, `dist/en/posts/${slug}.html`), 'utf8'))
+    assert.equal(!!post.querySelector('#reading-toc-dock'), hasToc, `${slug}: dock follows real headings and author toc setting`)
+    assert.ok(post.querySelector('[data-article-find]'), `${slug}: article find remains independent of TOC`)
+    if (hasToc) {
+      assert.ok(post.querySelector('#toc-container a[href="#first-section"]'), 'top-level heading keeps its anchor')
+      assert.ok(post.querySelector('#toc-container a[href="#nested-section"]'), 'nested heading remains reachable')
+    }
+  }
 
   const astroDir = join(root, 'dist/_astro')
   const layoutFiles = await findAssetFiles(astroDir, /^Layout\.[^/]+\.css$/)

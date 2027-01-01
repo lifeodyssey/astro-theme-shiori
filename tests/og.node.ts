@@ -10,7 +10,7 @@ import { test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import sharp from 'sharp'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 import {
   computeOgCacheKey,
   createFileHashCache,
@@ -21,8 +21,15 @@ import {
   resolveOgCacheDir,
   writeCachedOgImage,
 } from '../src/utils/og-cache.ts'
+import {
+  formatOgDomain,
+  formatOgIsoDate,
+  formatOgLocaleBadge,
+  formatOgTagsLine,
+  normalizeOgImageUrl,
+} from '../src/utils/og-image.ts'
 import { renderOgImagesInPool, toOgSlug } from '../src/utils/og-renderer.ts'
-import { decodeHtmlEntities } from '../src/utils/og-worker.ts'
+import { decodeHtmlEntities, OG_SAFE_ZONE_TOP_Y, protectOgTitleBreaks, renderOgImageBytes } from '../src/utils/og-worker.ts'
 
 const execFileAsync = promisify(execFile)
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -65,8 +72,61 @@ test('resolveOgCacheDir applies env > option > default precedence and supports d
   )
 })
 
+test('normalizeOgImageUrl validates frontmatter ogImage overrides at the boundary', () => {
+  assert.equal(
+    normalizeOgImageUrl('/images/custom-og.png', 'https://zhenjia.dev', ''),
+    'https://zhenjia.dev/images/custom-og.png',
+  )
+  assert.equal(
+    normalizeOgImageUrl('/images/custom-og.png', 'https://example.com', '/blog'),
+    'https://example.com/blog/images/custom-og.png',
+  )
+  assert.equal(
+    normalizeOgImageUrl('/blog/images/custom-og.png', 'https://example.com', '/blog'),
+    'https://example.com/blog/images/custom-og.png',
+  )
+  assert.equal(
+    normalizeOgImageUrl('https://cdn.example.com/og/card.png', 'https://zhenjia.dev', ''),
+    'https://cdn.example.com/og/card.png',
+  )
+  for (const unsafe of [
+    undefined,
+    '',
+    '   ',
+    'javascript:alert(1)',
+    'data:image/png;base64,abc',
+    'file:///etc/passwd',
+    '//evil.example/a.png',
+    '/images\\evil.png',
+    'relative/no-leading-slash.png',
+  ]) {
+    assert.equal(
+      normalizeOgImageUrl(unsafe, 'https://zhenjia.dev', ''),
+      undefined,
+      `unsafe ogImage ${JSON.stringify(unsafe)} must be rejected`,
+    )
+  }
+})
+
+test('OG formatting and line-break protection helpers handle multilingual metadata cleanly', () => {
+  assert.equal(formatOgDomain('https://zhenjia.dev/'), 'zhenjia.dev')
+  assert.equal(formatOgIsoDate(new Date('2026-12-31T00:00:00Z')), '2026-12-31')
+  assert.equal(formatOgIsoDate(undefined), '')
+  assert.equal(formatOgLocaleBadge('zh', 'posts'), 'ZH · POST')
+  assert.equal(formatOgLocaleBadge('ja', 'journals'), 'JA · JOURNAL')
+  assert.equal(formatOgLocaleBadge('en', 'notes'), 'EN · NOTE')
+  assert.equal(formatOgTagsLine(['GEO', 'WebMCP', 'MCP', 'Extra']), 'GEO · WebMCP · MCP')
+
+  const protectedToken = protectOgTitleBreaks('Running Headroom and cc-switch with GPT-5.2', 'en')
+  assert.ok(protectedToken.includes('cc\u2060-\u2060switch'), 'hyphenated token must be protected with word joiners')
+  assert.ok(protectedToken.includes('GPT\u2060-\u20605\u2060.\u20602'), 'versioned token must be protected with word joiners')
+
+  const protectedZh = protectOgTitleBreaks('给 Share HTML 做了七个月 GEO，结果发现这个很有用', 'zh')
+  assert.ok(protectedZh.includes('发\u2060现'), 'multi-char CJK word segments must be protected with word joiners')
+})
+
 test('computeOgCacheKey is portable across paths and invalidates on content, asset, or option edits', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-og-key-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-og-key-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   const dirA = join(root, 'runner-a')
@@ -75,57 +135,58 @@ test('computeOgCacheKey is portable across paths and invalidates on content, ass
 
   const fontA = join(dirA, 'font.otf')
   const fontB = join(dirB, 'font.otf')
-  const logoA = join(dirA, 'logo.png')
-  const logoB = join(dirB, 'logo.png')
+  const brandA = join(dirA, 'brand.png')
+  const brandB = join(dirB, 'brand.png')
   await Promise.all([
     writeFile(fontA, 'font-bytes-v1'),
     writeFile(fontB, 'font-bytes-v1'),
-    writeFile(logoA, 'logo-bytes-v1'),
-    writeFile(logoB, 'logo-bytes-v1'),
+    writeFile(brandA, 'brand-bytes-v1'),
+    writeFile(brandB, 'brand-bytes-v1'),
   ])
 
-  const baseOptions = (fontPath: string, logoPath: string): OGImageOptions => ({
+  const baseOptions = (fontPath: string, brandPath: string): OGImageOptions => ({
     title: 'Hello World',
     description: 'A sample description',
-    logo: { path: logoPath, size: [250] },
-    border: { color: [242, 241, 245], width: 20 },
+    lang: 'en',
+    category: 'Tech',
+    date: '2026-12-31',
+    author: 'Zhenjia',
+    domain: 'zhenjia.dev',
+    tags: 'Astro · OG',
+    brandTitle: 'Shiori',
+    brandImagePath: brandPath,
+    subtitle: 'Notes on craft',
+    localeCode: 'EN · POST',
     fonts: [fontPath],
-    bgGradient: [[242, 241, 245]],
   })
 
-  const keyA = await computeOgCacheKey(baseOptions(fontA, logoA), createFileHashCache())
-  const keyB = await computeOgCacheKey(baseOptions(fontB, logoB), createFileHashCache())
+  const keyA = await computeOgCacheKey(baseOptions(fontA, brandA), createFileHashCache())
+  const keyB = await computeOgCacheKey(baseOptions(fontB, brandB), createFileHashCache())
   assert.equal(keyA, keyB, 'identical asset bytes at different workspace paths must share the same cache key')
 
   const keyTitleEdited = await computeOgCacheKey(
-    { ...baseOptions(fontA, logoA), title: 'Updated Title' },
+    { ...baseOptions(fontA, brandA), title: 'Updated Title' },
     createFileHashCache(),
   )
   assert.notEqual(keyTitleEdited, keyA, 'title change must invalidate cache key')
 
-  const keyDescEdited = await computeOgCacheKey(
-    { ...baseOptions(fontA, logoA), description: 'Updated description' },
+  const keyCategoryEdited = await computeOgCacheKey(
+    { ...baseOptions(fontA, brandA), category: 'Life' },
     createFileHashCache(),
   )
-  assert.notEqual(keyDescEdited, keyA, 'description change must invalidate cache key')
+  assert.notEqual(keyCategoryEdited, keyA, 'category change must invalidate cache key')
 
-  const keyOptionEdited = await computeOgCacheKey(
-    { ...baseOptions(fontA, logoA), bgGradient: [[255, 255, 255]] },
-    createFileHashCache(),
-  )
-  assert.notEqual(keyOptionEdited, keyA, 'render option change must invalidate cache key')
-
-  await writeFile(logoA, 'logo-bytes-v2')
-  const keyLogoEdited = await computeOgCacheKey(baseOptions(fontA, logoA), createFileHashCache())
-  assert.notEqual(keyLogoEdited, keyA, 'logo file content change must invalidate cache key')
+  await writeFile(brandA, 'brand-bytes-v2')
+  const keyBrandEdited = await computeOgCacheKey(baseOptions(fontA, brandA), createFileHashCache())
+  assert.notEqual(keyBrandEdited, keyA, 'brand image content change must invalidate cache key')
 
   await writeFile(fontA, 'font-bytes-v2')
-  const keyFontEdited = await computeOgCacheKey(baseOptions(fontA, logoA), createFileHashCache())
-  assert.notEqual(keyFontEdited, keyLogoEdited, 'font file content change must invalidate cache key')
+  const keyFontEdited = await computeOgCacheKey(baseOptions(fontA, brandA), createFileHashCache())
+  assert.notEqual(keyFontEdited, keyBrandEdited, 'font file content change must invalidate cache key')
 })
 
 test('disk cache read/write/prune handles stale entries, unrelated files, and read-only directories', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-og-disk-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-og-disk-'))
   t.after(async () => {
     await chmod(join(root, 'readonly'), 0o755).catch(() => undefined)
     await rm(root, { recursive: true, force: true })
@@ -149,7 +210,6 @@ test('disk cache read/write/prune handles stale entries, unrelated files, and re
   const remaining = (await readdir(cacheDir)).sort()
   assert.deepEqual(remaining, [unrelatedFile, activeFile])
 
-  // Read-only cache directory must fail gracefully without throwing.
   const readonlyDir = join(root, 'readonly')
   await mkdir(readonlyDir)
   await writeFile(join(readonlyDir, staleFile), PNG_MAGIC)
@@ -160,12 +220,12 @@ test('disk cache read/write/prune handles stale entries, unrelated files, and re
   assert.equal(await pruneStaleOgCache(join(root, 'missing-dir'), new Set()), 0)
 })
 
-test('integration exposes resolved ogCacheDir via virtual:retypeset/config', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-og-integration-'))
+test('integration exposes resolved ogCacheDir via virtual:shiori/config', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'shiori-og-integration-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   async function loadVirtualConfig(option?: string | false) {
-    const hook = retypeset(option === undefined ? {} : { ogCacheDir: option }).hooks['astro:config:setup']!
+    const hook = shiori(option === undefined ? {} : { ogCacheDir: option }).hooks['astro:config:setup']!
     type HookContext = Parameters<typeof hook>[0]
     const config = { root: pathToFileURL(`${root}/`) } as AstroConfig
     let update: Parameters<HookContext['updateConfig']>[0] | undefined
@@ -180,9 +240,9 @@ test('integration exposes resolved ogCacheDir via virtual:retypeset/config', asy
     }
     await hook(context as HookContext)
     const plugins = (update?.vite?.plugins ?? []) as Array<{ name?: string, load?: (id: string) => string | null }>
-    const configPlugin = plugins.find(plugin => plugin?.name === 'retypeset-config-loader')
-    assert.ok(configPlugin?.load, 'retypeset-config-loader plugin must be registered')
-    return configPlugin.load('\0virtual:retypeset/config') ?? ''
+    const configPlugin = plugins.find(plugin => plugin?.name === 'shiori-config-loader')
+    assert.ok(configPlugin?.load, 'shiori-config-loader plugin must be registered')
+    return configPlugin.load('\0virtual:shiori/config') ?? ''
   }
 
   const defaultCode = await loadVirtualConfig()
@@ -195,7 +255,7 @@ test('integration exposes resolved ogCacheDir via virtual:retypeset/config', asy
   assert.ok(disabledCode.includes('export const ogCacheDir = false'))
 })
 
-test('OG build excludes draft entries across collections, persists cache, prunes stale hashes, and tolerates read-only cache', async (t) => {
+test('OG build excludes draft entries across collections, persists cache, and prunes stale hashes', async (t) => {
   const fixtureRoot = await mkdtemp(join(REPO_ROOT, '.tmp-og-build-'))
   t.after(async () => {
     await chmod(join(fixtureRoot, '.astro/og-cache'), 0o755).catch(() => undefined)
@@ -214,7 +274,7 @@ test('OG build excludes draft entries across collections, persists cache, prunes
   )
   await writeFile(
     join(fixtureRoot, 'astro.config.mjs'),
-    `import retypeset from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'integration.ts')).href)}\nexport default { integrations: [retypeset()] }\n`,
+    `import shiori from ${JSON.stringify(pathToFileURL(join(REPO_ROOT, 'integration.ts')).href)}\nexport default { integrations: [shiori()] }\n`,
   )
 
   const postPath = join(fixtureRoot, 'content/posts/hello-world.md')
@@ -257,7 +317,6 @@ test('OG build excludes draft entries across collections, persists cache, prunes
     })
   }
 
-  // 1. Cold build
   await runBuild()
 
   const ogOutDir = join(fixtureRoot, 'dist/og')
@@ -294,8 +353,6 @@ test('OG build excludes draft entries across collections, persists cache, prunes
     coldMtimes.set(file, (await stat(join(cacheDir, file))).mtimeMs)
   }
 
-  // 2. Edit one post title/description and run a clean build (dist deleted, .astro/og-cache preserved)
-  // Verifies unchanged entries hit cache (same filenames + mtimes), edited post regenerates, and stale hash is pruned.
   const coldPostPng = new Uint8Array(await readFile(join(ogOutDir, 'hello-world.png')))
   await writeFile(
     postPath,
@@ -324,7 +381,7 @@ test('OG build excludes draft entries across collections, persists cache, prunes
 })
 
 test('getOgCacheFileName uses lowercase format extension', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-og-ext-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-og-ext-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const font = join(root, 'font.otf')
   await writeFile(font, 'font-data')
@@ -336,8 +393,7 @@ test('getOgCacheFileName uses lowercase format extension', async (t) => {
   assert.match(fileName, /^[0-9a-f]{64}\.png$/)
 })
 
-test('worker-pool batch renderer emits valid 1200x630 multilingual PNGs without WASM encodeToBytes and cleans up workers', async () => {
-  // Guard against regressions back to WASM PNG encoding.
+test('worker-pool renderer emits Option A 1200x630 zh/en/ja cards with zero safe-zone intrusion and cleans up workers', async () => {
   const workerSource = await readFile(join(REPO_ROOT, 'src/utils/og-worker.ts'), 'utf8')
   assert.equal(
     workerSource.includes('encodeToBytes'),
@@ -349,42 +405,80 @@ test('worker-pool batch renderer emits valid 1200x630 multilingual PNGs without 
     'og-worker.ts must extract raw RGBA pixels with readPixels',
   )
 
-  // Verify dot-segment slug preservation for locale suffixes.
   assert.equal(toOgSlug('site'), 'site.png')
   assert.equal(toOgSlug('hello-world.md'), 'hello-world.png')
   assert.equal(toOgSlug('hello-world.en.md'), 'hello-world.en.png')
   assert.equal(toOgSlug('notes/sample.ja.md'), 'notes/sample.ja.png')
   assert.equal(toOgSlug('journals/entry.md'), 'journals/entry.png')
 
-  // Empty batch must not spawn any worker threads.
   const emptyResult = await renderOgImagesInPool([])
   assert.equal(emptyResult.size, 0)
 
   const fonts = [
-    join(REPO_ROOT, 'assets/og-fonts/NotoSansSC-Bold.otf'),
-    join(REPO_ROOT, 'assets/og-fonts/NotoSansSC-Regular.otf'),
+    join(REPO_ROOT, 'assets/og-fonts/NotoSerifSC-SemiBold.otf'),
+    join(REPO_ROOT, 'assets/og-fonts/Literata-Variable.ttf'),
+    join(REPO_ROOT, 'assets/og-fonts/IBMPlexMono-Medium.ttf'),
   ]
-  const logo = { path: join(REPO_ROOT, 'public/icons/og-logo.png'), size: [250] as [number] }
 
-  const makeOptions = (title: string, description: string): OGImageOptions => ({
+  const makeOptions = (overrides: Partial<OGImageOptions> & { title: string }): OGImageOptions => ({
     cacheDir: false,
-    title,
-    description,
-    logo,
-    border: { color: [242, 241, 245], width: 20 },
-    font: {
-      title: { families: ['Noto Sans SC'], weight: 'Bold', color: [34, 33, 36], lineHeight: 1.5 },
-      description: { families: ['Noto Sans SC'], color: [72, 71, 74], lineHeight: 1.5 },
-    },
+    lang: 'zh',
+    category: '实用工具',
+    date: '2026-12-29',
+    author: 'Zhenjia Zhou',
+    domain: 'zhenjia.dev',
+    tags: 'GEO · WebMCP · MCP',
+    brandTitle: 'Shiori',
+    subtitle: '人生若只如初见',
+    localeCode: 'ZH · POST',
     fonts,
-    bgGradient: [[242, 241, 245]],
+    ...overrides,
   })
 
   const tasks = [
-    { key: 'zh.png', options: makeOptions('《乡土中国》摘录与笔记', '费孝通关于中国基层社会结构的经典著作笔记') },
-    { key: 'en.png', options: makeOptions('Building a Fast Blog', 'Parallel CanvasKit layout with Sharp PNG encoding & worker threads.') },
-    { key: 'ja.png', options: makeOptions('多言語ブログ構築記', '中国語・英語・日本語に対応した静的サイトの高速化記録です。') },
-    { key: 'site.png', options: makeOptions('Retypeset Odyssey', 'A clean multilingual Astro blog theme.') },
+    {
+      key: 'zh-long.png',
+      options: makeOptions({
+        title: '给 Share HTML 做了七个月 GEO、WebMCP 和 MCP Registry，结果发现对访问量的增长最有用的居然是这个',
+        lang: 'zh',
+      }),
+    },
+    {
+      key: 'en-long.png',
+      options: makeOptions({
+        title: 'Seven Months of GEO, WebMCP, and MCP Registry on Share HTML: What Actually Grew Traffic',
+        lang: 'en',
+        category: 'Practical Tools',
+        subtitle: 'Life, technology, and reflections',
+        localeCode: 'EN · POST',
+      }),
+    },
+    {
+      key: 'ja-long.png',
+      options: makeOptions({
+        title: 'Share HTML に 7 か月間 GEO・WebMCP・MCP Registry を実装して分かった、本当にアクセスを伸ばしたもの',
+        lang: 'ja',
+        category: '実用ツール',
+        subtitle: '人生、技術、そして思索の旅',
+        localeCode: 'JA · POST',
+      }),
+    },
+    {
+      key: 'zh-short.png',
+      options: makeOptions({
+        title: '如何同时使用 Headroom 和 cc-switch',
+        lang: 'zh',
+        date: '2026-06-16',
+        tags: 'AI Agent · Workflow',
+      }),
+    },
+    {
+      key: 'pathological.png',
+      options: makeOptions({
+        title: '这是一段极端超长的压力测试标题用来验证即使超过两百个汉字和多个技术词汇 cc-switch GPT-5.2 Share-HTML 也不会突破四百七十二像素的内容上限或侵入底部一百二十六像素的推特安全区域重复一段再测试一次确保稳定截断',
+        lang: 'zh',
+      }),
+    },
   ]
 
   const workersBefore = process.getActiveResourcesInfo().filter(name => name === 'Worker').length
@@ -407,28 +501,120 @@ test('worker-pool batch renderer emits valid 1200x630 multilingual PNGs without 
     assert.equal(metadata.width, 1200, `${task.key} width must be 1200`)
     assert.equal(metadata.height, 630, `${task.key} height must be 630`)
 
-    // Verify actual text pixels were rasterized in the lower half (y=260..600)
-    // rather than an empty background [242, 241, 245] (proves zh/en/ja glyphs rendered).
-    const { data, info } = await sharp(bytes)
-      .extract({ left: 60, top: 260, width: 1080, height: 340 })
+    // Verify serif title glyphs + vermilion accent pixels rendered in the content region.
+    const { data: contentData, info: contentInfo } = await sharp(bytes)
+      .extract({ left: 60, top: 56, width: 1080, height: 420 })
       .raw()
       .toBuffer({ resolveWithObject: true })
     let darkTextPixels = 0
-    for (let i = 0; i < data.length; i += info.channels) {
-      if (data[i] < 120 && data[i + 1] < 120 && data[i + 2] < 120) {
+    let vermilionPixels = 0
+    for (let i = 0; i < contentData.length; i += contentInfo.channels) {
+      const r = contentData[i]
+      const g = contentData[i + 1]
+      const b = contentData[i + 2]
+      if (r < 120 && g < 120 && b < 120) {
         darkTextPixels += 1
+      }
+      if (r > 150 && g < 70 && b < 60) {
+        vermilionPixels += 1
       }
     }
     assert.ok(
-      darkTextPixels > 1000,
-      `${task.key} should render visible text glyphs in the text region (observed ${darkTextPixels} dark pixels)`,
+      darkTextPixels > 2500,
+      `${task.key} should render visible serif text glyphs (observed ${darkTextPixels} dark pixels)`,
+    )
+    assert.ok(
+      vermilionPixels > 100,
+      `${task.key} should render vermilion #b3281d accents (observed ${vermilionPixels} pixels)`,
+    )
+
+    // Verify strictly 0 non-background pixels inside the 126px bottom safe zone interior (x=1..1198, y=504..628).
+    const { data: safeData, info: safeInfo } = await sharp(bytes)
+      .extract({ left: 1, top: OG_SAFE_ZONE_TOP_Y, width: 1198, height: 125 })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    let safeZoneIntrusions = 0
+    for (let i = 0; i < safeData.length; i += safeInfo.channels) {
+      if (safeData[i] !== 251 || safeData[i + 1] !== 251 || safeData[i + 2] !== 249) {
+        safeZoneIntrusions += 1
+      }
+    }
+    assert.equal(
+      safeZoneIntrusions,
+      0,
+      `${task.key} must have strictly 0 non-background pixels in interior safe zone y=504..628`,
     )
   }
 
-  // Verify zh, en, and ja outputs are visually distinct from one another.
-  assert.notDeepEqual(rendered.get('zh.png'), rendered.get('en.png'))
-  assert.notDeepEqual(rendered.get('zh.png'), rendered.get('ja.png'))
-  assert.notDeepEqual(rendered.get('en.png'), rendered.get('ja.png'))
+  assert.notDeepEqual(rendered.get('zh-long.png'), rendered.get('en-long.png'))
+  assert.notDeepEqual(rendered.get('zh-long.png'), rendered.get('ja-long.png'))
+  assert.notDeepEqual(rendered.get('en-long.png'), rendered.get('ja-long.png'))
+})
+
+test('renderOgImageBytes renders directly in-process with brandImagePath and typographic fallback with zero safe-zone intrusion', async () => {
+  const fonts = [
+    join(REPO_ROOT, 'assets/og-fonts/NotoSerifSC-SemiBold.otf'),
+    join(REPO_ROOT, 'assets/og-fonts/Literata-Variable.ttf'),
+    join(REPO_ROOT, 'assets/og-fonts/IBMPlexMono-Medium.ttf'),
+  ]
+  const pngA = await renderOgImageBytes({
+    title: '少女的巴别塔',
+    lang: 'zh',
+    category: '梦里真真语真幻',
+    date: '2026-12-31',
+    author: 'Zhenjia',
+    domain: 'zhenjia.dev',
+    tags: '随便写写 · 总结',
+    brandTitle: 'Shiori',
+    subtitle: '人生若只如初见',
+    localeCode: 'ZH · JOURNAL',
+    fonts,
+  })
+  assertValidPng(pngA, 'in-process zh journal')
+
+  const pngB = await renderOgImageBytes({
+    title: 'Seven Months of GEO, WebMCP, and MCP Registry on Share HTML: What Actually Grew Traffic',
+    lang: 'en',
+    category: 'Practical Tools',
+    date: '2026-12-29',
+    author: 'Zhenjia Zhou',
+    domain: 'zhenjia.dev',
+    tags: 'GEO · WebMCP · MCP',
+    brandTitle: 'Shiori',
+    subtitle: 'Life, technology, and reflections',
+    localeCode: 'EN · POST',
+    fonts,
+  })
+  assertValidPng(pngB, 'in-process en long')
+
+  const pngExtreme = await renderOgImageBytes({
+    title: '这是一段极端超长的压力测试标题用来验证即使超过两百个汉字和多个技术词汇 cc-switch GPT-5.2 Share-HTML 也不会突破四百七十二像素的内容上限或侵入底部一百二十六像素的推特安全区域重复一段再测试一次确保稳定截断',
+    lang: 'zh',
+    category: '',
+    date: '',
+    author: 'Zhenjia',
+    domain: 'zhenjia.dev',
+    tags: '',
+    brandTitle: 'Shiori',
+    subtitle: '人生若只如初见',
+    localeCode: 'ZH · POST',
+    fonts,
+  })
+  assertValidPng(pngExtreme, 'in-process extreme title')
+
+  for (const [label, bytes] of [['zh', pngA], ['en', pngB], ['extreme', pngExtreme]] as const) {
+    const { data, info } = await sharp(bytes)
+      .extract({ left: 1, top: OG_SAFE_ZONE_TOP_Y, width: 1198, height: 125 })
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    let intrusions = 0
+    for (let i = 0; i < data.length; i += info.channels) {
+      if (data[i] !== 251 || data[i + 1] !== 251 || data[i + 2] !== 249) {
+        intrusions += 1
+      }
+    }
+    assert.equal(intrusions, 0, `${label} direct render must have 0 safe-zone intrusions`)
+  }
 })
 
 test('decodeHtmlEntities decodes full HTML5 named/numeric entities without stripping angle brackets', () => {
@@ -441,12 +627,11 @@ test('decodeHtmlEntities decodes full HTML5 named/numeric entities without strip
     decodeHtmlEntities('a < b > <tag> &lt;keep&gt;'),
     'a < b > <tag> <keep>',
   )
-  // Out-of-range numeric entities must not throw RangeError
   assert.doesNotThrow(() => decodeHtmlEntities('bad &#99999999; entity'))
 })
 
 test('renderOgImagesInPool rejects promptly when a worker exits prematurely with code 0', async (t) => {
-  const root = await mkdtemp(join(tmpdir(), 'retypeset-og-exit0-'))
+  const root = await mkdtemp(join(tmpdir(), 'shiori-og-exit0-'))
   t.after(() => rm(root, { recursive: true, force: true }))
 
   const prematureExitWorker = join(root, 'exit-zero-worker.mjs')

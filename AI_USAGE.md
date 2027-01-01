@@ -1,14 +1,13 @@
-# AI usage handbook — retypeset-odyssey
+# AI usage handbook — astro-theme-shiori
 
 A word-for-word reference for AI coding assistants building a blog with
-`retypeset-odyssey`. Every config key and frontmatter field below is taken
+`astro-theme-shiori` (Shiori / 栞). Every config key and frontmatter field below is taken
 verbatim from `src/config-schema.ts` and `src/content.config.ts`. Do not
 invent keys or fields that are not listed here — the config is validated with
 Zod at build time and unknown nesting will surface as an error.
 
 If you are a non-developer who just wants a site, start from
-[retypeset-starter](https://github.com/lifeodyssey/retypeset-starter) (*Use
-this template* → clone → `pnpm install` → `pnpm dev`).
+[astro-theme-shiori](https://github.com/lifeodyssey/astro-theme-shiori).
 
 ---
 
@@ -21,37 +20,37 @@ A consumer repo needs exactly three things at its root:
 {
   "type": "module",
   "dependencies": {
-    "astro": "^7.3.7",
-    "retypeset-odyssey": "github:lifeodyssey/retypeset-odyssey"
+    "astro": "^7.5.3",
+    "astro-theme-shiori": "^0.4.2"
   }
 }
 ```
 
 `astro.config.ts`
 ```ts
+import shiori from 'astro-theme-shiori/integration'
 import { defineConfig } from 'astro/config'
-import retypeset from 'retypeset-odyssey/integration'
 
 export default defineConfig({
   site: 'https://your-domain.dev',
-  integrations: [retypeset()],
+  integrations: [shiori()],
 })
 ```
 
-`retypeset.config.yaml` — any subset of the keys in section 2; everything
+`shiori.config.yaml` — any subset of the keys in section 2; everything
 omitted falls back to the theme's `default-config.yaml`.
 
 Then put markdown under `content/` (section 3) and run `pnpm install && pnpm dev`.
 
 The integration loads `default-config.yaml`, deep-merges your
-`retypeset.config.yaml` on top, validates with Zod, and exposes the result to
-the theme via the virtual module `virtual:retypeset/config`. It also injects
+`shiori.config.yaml` on top, validates with Zod, and exposes the result to
+the theme via the virtual module `virtual:shiori/config`. It also injects
 all routes (posts, notes, journals, tags, categories, search, timeline, RSS,
 OG images, `robots.txt`, `llms.txt`) — you write content, not pages.
 
 ---
 
-## 2. Full config reference (`retypeset.config.yaml`)
+## 2. Full config reference (`shiori.config.yaml`)
 
 Types and defaults are authoritative. `LocalizedString` means **either** a
 single string (applied to every language) **or** a per-language map keyed by
@@ -60,12 +59,12 @@ locale code.
 ### `site` (required: `title`, `author`, `url`)
 | key | type | default | notes |
 |---|---|---|---|
-| `title` | string | `Life Odyssey` | site title |
+| `title` | string | `Shiori` | site title |
 | `subtitle` | LocalizedString | `''` | tagline |
-| `description` | string | `''` | SEO + RSS |
-| `i18nTitle` | boolean | `true` | fall back to built-in per-language title/subtitle/description when unset |
-| `author` | string | `Zhenjia` | |
-| `url` | string (URL) | `https://zhenjia.dev` | canonical, no trailing slash |
+| `description` | LocalizedString | `'A quiet, typography-first multilingual blog built with Astro and Shiori.'` | SEO + RSS |
+| `i18nTitle` | boolean | `false` | fall back to built-in per-language title/subtitle/description when unset or default; explicit `site.title` always wins |
+| `author` | string | `Shiori Author` | |
+| `url` | string (URL) | `https://example.com` | canonical, no trailing slash |
 | `base` | string | `/` | only change when served from a subpath |
 | `favicon` | string | `/icons/favicon.svg` | svg/png/ico |
 
@@ -78,7 +77,7 @@ locale code.
 |---|---|---|
 | `locale` | one of `de en es fr ja ko pl pt ru zh zh-tw` | `zh` |
 | `moreLocales` | array of locale codes (exclude the default) | `[en, ja]` |
-| `fontStyle` | `sans \| serif` | `sans` |
+| `fontStyle` | `sans \| serif` | `serif` |
 | `dateFormat` | `YYYY-MM-DD \| MM-DD-YYYY \| DD-MM-YYYY \| MMM D YYYY \| D MMM YYYY` | `YYYY-MM-DD` |
 | `toc` | boolean | `true` |
 | `katex` | boolean | `true` |
@@ -121,6 +120,11 @@ crawler UAs); `umamiAnalyticsID`; `cloudflareAnalyticsToken`;
 ### `footer`
 `links`: array of `{ name, url }`. `startYear`: integer (first-published year).
 
+### `og` (optional)
+| key | type | default | notes |
+|---|---|---|---|
+| `brandImage` | string | `''` | optional transparent wordmark PNG under `public/` (e.g. `/icons/og-brand.png`); falls back to `site.title` |
+
 ### `preload` (optional)
 `imageHostURL`, `customGoogleAnalyticsJS`, `customUmamiAnalyticsJS`.
 
@@ -162,6 +166,7 @@ post share the same `slug`.
 | `date` | date | — | Hexo alias; mapped to `published` if `published` absent |
 | `updated` | date | — | |
 | `description` | string | `''` | |
+| `ogImage` | string | — | optional Tier-1 custom OG image (`/images/...` or `https://...`); falls back to `/og/...png` |
 | `tags` | string \| string[] | `[]` | a `/` in a tag is URL-encoded (e.g. `CI/CD`) |
 | `categories` | string \| string[] | `[]` | user-facing category (e.g. `实用工具`) |
 | `draft` | boolean | `false` | excluded from production build |
@@ -197,11 +202,11 @@ Body in markdown. KaTeX and a table of contents are on by default.
 
 ### Standalone HTML and public assets (experimental)
 
-Available in `retypeset-odyssey@0.1.24`. This release requires Astro 7 and Node.js 22.12.0 or newer; update the consumer's Astro dependency and build runtime when upgrading from 0.1.23.
+Requires Astro 7 and Node.js 22.18.0 or newer.
 
 Place a complete HTML document in the consumer's `src/pages/experiments/demo.html` to serve `/experiments/demo`. Place companion assets in the consumer's `public/experiments/` and reference their public URLs, including the configured base for subpath hosting. A custom Astro `publicDir` is supported. The theme keeps its own assets separately and supplies missing defaults; consumer public files win. Conflicts between theme assets and generated routes fail the build and must be resolved explicitly.
 
-HTML pages retain their own styles and JavaScript, but still pass through Astro and HTML compression. They are not automatically collection entries or RSS items. Routes under `/experiments` and `/experiments/*` (including localized variants) are excluded from `sitemap-0.xml` automatically; `data-pagefind-ignore="all"` on `<body>` excludes content from Pagefind, while `noindex` asks search engines not to index a page. Publish only owner-reviewed, trusted HTML because scripts run on the site's origin. Do not store personal pages inside `node_modules/retypeset-odyssey` or the reusable theme repository.
+HTML pages retain their own styles and JavaScript, but still pass through Astro and HTML compression. They are not automatically collection entries or RSS items. Routes under `/experiments` and `/experiments/*` (including localized variants) are excluded from `sitemap-0.xml` automatically; `data-pagefind-ignore="all"` on `<body>` excludes content from Pagefind, while `noindex` asks search engines not to index a page. Publish only owner-reviewed, trusted HTML because scripts run on the site's origin. Do not store personal pages inside `node_modules/astro-theme-shiori` or the reusable theme repository.
 
 The integration configures the unified Markdown processor for Astro 7; consumers do not need their own `markdown.processor` setup to preserve the theme's remark/rehype plugins.
 
@@ -254,7 +259,7 @@ static host to send `Access-Control-Allow-Origin: https://giscus.app` for
 ## 6. HARD RULES for AI code generation
 
 1. Do **not** invent config keys. Every key you write in
-   `retypeset.config.yaml` must appear in section 2.
+   `shiori.config.yaml` must appear in section 2.
 2. Do **not** invent frontmatter fields. Use only section 3 (extra keys are
    tolerated but ignored).
 3. `slug` and `abbrlink` accept **only** `[a-zA-Z0-9-]`. No spaces, slashes,
@@ -279,15 +284,15 @@ A complete consumer repo:
 
 ```
 my-blog/
-├── package.json            # deps: astro + retypeset-odyssey (section 1)
-├── astro.config.ts         # integrations: [retypeset()]
-├── retypeset.config.yaml   # site.title / author / url at minimum
+├── package.json            # deps: astro + astro-theme-shiori (section 1)
+├── astro.config.ts         # integrations: [shiori()]
+├── shiori.config.yaml      # site.title / author / url at minimum
 └── content/
     └── posts/
         └── hello-world.md  # title + slug + date + lang
 ```
 
-`retypeset.config.yaml` (smallest useful):
+`shiori.config.yaml` (smallest useful):
 ```yaml
 site:
   title: My Blog

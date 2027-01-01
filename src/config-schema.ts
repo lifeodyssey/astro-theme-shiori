@@ -13,9 +13,9 @@ import {
  * Theme configuration schema.
  *
  * Mirrors the structure of `default-config.yaml`. Both the default YAML and
- * any user-provided `retypeset.config.yaml` are deep-merged and validated
+ * any user-provided `shiori.config.yaml` are deep-merged and validated
  * against this schema before being exposed to the theme via the
- * `virtual:retypeset/config` module.
+ * `virtual:shiori/config` module.
  *
  * Optional groups use pre-parse defaults so their nested fields are populated
  * when the group is omitted, preserving the Zod 3 configuration behavior.
@@ -73,8 +73,8 @@ export const ThemeConfigSchema = z.object({
   site: z.object({
     title: z.string(),
     subtitle: LocalizedString.optional().default(''),
-    description: z.string().optional().default(''),
-    i18nTitle: z.boolean().default(true),
+    description: LocalizedString.optional().default(''),
+    i18nTitle: z.boolean().default(false),
     author: z.string(),
     url: z.string().url(),
     base: z.string().default('/'),
@@ -85,14 +85,14 @@ export const ThemeConfigSchema = z.object({
     light: z.object({
       primary: z.string(),
       secondary: z.string(),
-      muted: z.string().optional().default('oklch(52% 0.005 298)'),
+      muted: z.string().optional().default('oklch(0.49105105 0.00336889 128.53699206)'),
       background: z.string(),
       highlight: z.string(),
     }),
     dark: z.object({
       primary: z.string(),
       secondary: z.string(),
-      muted: z.string().optional().default('oklch(64% 0.005 298)'),
+      muted: z.string().optional().default('oklch(0.74191438 0.00479598 134.85881955)'),
       background: z.string(),
       highlight: z.string(),
     }),
@@ -100,7 +100,7 @@ export const ThemeConfigSchema = z.object({
   global: z.object({
     locale: LanguageCode,
     moreLocales: z.array(LanguageCode).default([]),
-    fontStyle: z.enum(['sans', 'serif']).default('sans'),
+    fontStyle: z.enum(['sans', 'serif']).default('serif'),
     dateFormat: z
       .enum(['YYYY-MM-DD', 'MM-DD-YYYY', 'DD-MM-YYYY', 'MMM D YYYY', 'D MMM YYYY'])
       .default('YYYY-MM-DD'),
@@ -225,6 +225,11 @@ export const ThemeConfigSchema = z.object({
       timeoutMs: z.number().int().min(MIN_ASK_AI_TIMEOUT_MS).max(MAX_ASK_AI_TIMEOUT_MS).optional().default(DEFAULT_ASK_AI_TIMEOUT_MS),
     })
     .prefault({}),
+  og: z
+    .object({
+      brandImage: z.string().optional().default(''),
+    })
+    .prefault({}),
   preload: z
     .object({
       imageHostURL: z.string().optional().default(''),
@@ -256,7 +261,7 @@ export const ThemeConfigSchema = z.object({
   // poems the visitor has already seen via localStorage (per-language),
   // so they don't see the same poem twice until the pool is exhausted.
   // Loaded from default-poems.yaml by the integration; consumers can add
-  // or override entries in their own retypeset.config.yaml.
+  // or override entries in their own shiori.config.yaml.
   poems: z
     .partialRecord(
       LanguageCode,

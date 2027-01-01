@@ -1,8 +1,9 @@
 import type { Page } from '@playwright/test'
+import process from 'node:process'
 import { expect, test } from '@playwright/test'
 
-const BASE_URL = 'http://localhost:4321'
-const CONTROL_SELECTORS = ['#search-button', '#language-switcher', '#theme-toggle-button'] as const
+const BASE_URL = process.env.READING_TEST_ORIGIN || 'http://localhost:4321'
+const CONTROL_SELECTORS = ['#search-button', '#language-switcher', '[data-theme-toggle]:visible'] as const
 const BACK_BUTTON_VIEWPORTS = [
   { label: '1024x768', width: 1024, height: 768 },
   { label: '1280x800', width: 1280, height: 800 },
@@ -11,6 +12,13 @@ const BACK_BUTTON_VIEWPORTS = [
   { label: '1440x900', width: 1440, height: 900 },
   { label: '1536x900', width: 1536, height: 900 },
 ] as const
+
+test.beforeEach(async ({ context }) => {
+  await context.route('**/*', (route) => {
+    const url = new URL(route.request().url())
+    return ['127.0.0.1', 'localhost'].includes(url.hostname) || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort()
+  })
+})
 
 interface RectBox {
   x: number
@@ -61,26 +69,29 @@ test.describe('Header/rail icon button target size and keyboard accessibility (W
         expect(box!.width, `${selector} width must be >= 24px`).toBeGreaterThanOrEqual(24)
         expect(box!.height, `${selector} height must be >= 24px`).toBeGreaterThanOrEqual(24)
 
-        // Nested SVG icon stays 16x16px
-        const svgBox = await control.locator('svg').boundingBox()
-        expect(svgBox, `${selector} svg should have a bounding box`).not.toBeNull()
-        expect(Math.round(svgBox!.width)).toBe(16)
-        expect(Math.round(svgBox!.height)).toBe(16)
+        // Language is a direct text link; the two icon controls use the approved 20px size.
+        if (selector !== '#language-switcher') {
+          const svgBox = await control.locator('svg').boundingBox()
+          expect(svgBox, `${selector} svg should have a bounding box`).not.toBeNull()
+          expect(Math.round(svgBox!.width)).toBe(20)
+          expect(Math.round(svgBox!.height)).toBe(20)
+        }
       }
 
       if (viewport.width < 1024) {
         const titleBox = await page.locator('#site-title-link').boundingBox()
         const searchBox = await page.locator('#search-button').boundingBox()
-        const themeBox = await page.locator('#theme-toggle-button').boundingBox()
+        const languageBox = await page.locator('#language-switcher').boundingBox()
 
         expect(titleBox).not.toBeNull()
         expect(searchBox).not.toBeNull()
-        expect(themeBox).not.toBeNull()
+        expect(languageBox).not.toBeNull()
 
         // No horizontal overlap with site title on mobile
         expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(searchBox!.x)
+        expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(languageBox!.x)
         // Rightmost button leaves room for :focus-visible outline inside the viewport
-        expect(themeBox!.x + themeBox!.width + 4).toBeLessThanOrEqual(viewport.width)
+        expect(searchBox!.x + searchBox!.width + 4).toBeLessThanOrEqual(viewport.width)
       }
     })
   }
@@ -89,20 +100,15 @@ test.describe('Header/rail icon button target size and keyboard accessibility (W
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(BASE_URL)
 
-    const themeBtn = page.locator('#theme-toggle-button')
+    const themeBtn = page.locator('#footer-theme-toggle-button')
     await expect(themeBtn).toBeVisible()
 
     const initialPressed = await themeBtn.getAttribute('aria-pressed')
     expect(['true', 'false']).toContain(initialPressed)
 
-    // Focus via keyboard Tab and verify visible focus indicator
-    for (let i = 0; i < 20; i++) {
-      await page.keyboard.press('Tab')
-      const focused = await page.evaluate(() => document.activeElement?.id === 'theme-toggle-button')
-      if (focused) {
-        break
-      }
-    }
+    // The mobile theme action follows footer navigation in the keyboard order.
+    await page.locator('body > footer nav a').last().focus()
+    await page.keyboard.press('Tab')
     await expect(themeBtn).toBeFocused()
 
     const focusStyle = await themeBtn.evaluate((el) => {

@@ -137,10 +137,10 @@ function assertNoUntrustedCdnTheme(theme: string | undefined) {
 }
 
 test('Giscus build serves self-hosted theme CSS under configured site.url and base, with localhost fallback', async (t) => {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-giscus-build-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-giscus-build-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const fixturePagePath = join(tempDir, 'giscus-fixture.astro')
   const outDir = join(tempDir, 'dist')
@@ -181,11 +181,11 @@ test('Giscus build serves self-hosted theme CSS under configured site.url and ba
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(integrationUrl)}`,
+      `import shiori from ${JSON.stringify(integrationUrl)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
       '  integrations: [',
-      `    retypeset({ config: ${JSON.stringify(configPath)} }),`,
+      `    shiori({ config: ${JSON.stringify(configPath)} }),`,
       '    {',
       '      name: \'giscus-fixture-route\',',
       '      hooks: {',
@@ -370,10 +370,10 @@ function createGiscusHarness(
 }
 
 test('Giscus defers script loading with IntersectionObserver until intersection, handles theme updates, and cleans up on swap', async (t) => {
-  const tempDir = await mkdtemp(join(tmpdir(), 'retypeset-giscus-lazy-'))
+  const tempDir = await mkdtemp(join(tmpdir(), 'shiori-giscus-lazy-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
-  const configPath = join(tempDir, 'retypeset.config.yaml')
+  const configPath = join(tempDir, 'shiori.config.yaml')
   const astroConfigPath = join(tempDir, 'astro.config.mjs')
   const fixturePagePath = join(tempDir, 'giscus-fixture.astro')
   const outDir = join(tempDir, 'dist')
@@ -414,11 +414,11 @@ test('Giscus defers script loading with IntersectionObserver until intersection,
   await writeFile(
     astroConfigPath,
     [
-      `import retypeset from ${JSON.stringify(integrationUrl)}`,
+      `import shiori from ${JSON.stringify(integrationUrl)}`,
       'export default {',
       `  outDir: ${JSON.stringify(outDir)},`,
       '  integrations: [',
-      `    retypeset({ config: ${JSON.stringify(configPath)} }),`,
+      `    shiori({ config: ${JSON.stringify(configPath)} }),`,
       '    {',
       '      name: \'giscus-fixture-route\',',
       '      hooks: {',

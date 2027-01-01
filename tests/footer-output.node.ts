@@ -6,9 +6,9 @@ import { parse } from 'node-html-parser'
 // Run after the standalone production build. The old Footer rendered valid
 // links in dev but truncated the XML extension only in production.
 const locales = [
-  { name: 'Chinese', page: 'index.html', prefix: '', expectedCredit: '由 Astro 与 Retypeset 驱动' },
-  { name: 'English', page: 'en.html', prefix: '/en', expectedCredit: 'Powered by Astro and Retypeset' },
-  { name: 'Japanese', page: 'ja.html', prefix: '/ja', expectedCredit: 'Astro と Retypeset で構築' },
+  { name: 'Chinese', page: 'index.html', prefix: '', expectedCredit: '由 Astro 与 Shiori 驱动' },
+  { name: 'English', page: 'en.html', prefix: '/en', expectedCredit: 'Powered by Astro and Shiori' },
+  { name: 'Japanese', page: 'ja.html', prefix: '/ja', expectedCredit: 'Astro と Shiori で構築' },
 ]
 
 for (const { name, page, prefix, expectedCredit } of locales) {
@@ -32,9 +32,10 @@ for (const { name, page, prefix, expectedCredit } of locales) {
       `${page} must render localized footer credit`,
     )
     const astroLink = creditParagraph.querySelector('a[href="https://astro.build/"]')
-    const retypesetLink = creditParagraph.querySelector('a[href="https://github.com/radishzzz/astro-theme-retypeset"]')
+    const shioriLink = creditParagraph.querySelector('a[href="https://github.com/lifeodyssey/astro-theme-shiori"]')
     assert.equal(astroLink?.textContent.trim(), 'Astro')
-    assert.equal(retypesetLink?.textContent.trim(), 'Retypeset')
+    assert.equal(shioriLink?.textContent.trim(), 'Shiori')
+    assert.doesNotMatch(creditParagraph.textContent, /retypeset/i, `${page} must not leak Retypeset in footer credit`)
     if (name !== 'English') {
       assert.doesNotMatch(creditParagraph.textContent, /Powered by/i, `${page} must not render untagged English "Powered by"`)
     }

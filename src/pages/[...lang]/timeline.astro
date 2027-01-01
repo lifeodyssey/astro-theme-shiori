@@ -41,19 +41,18 @@ const dateFmt = new Intl.DateTimeFormat(currentLang, {
     </p>
     <div class="uno-decorative-line" />
 
-    {/* Two-column on xl+ (1280+): main entry flow + sticky year nav.
-        Gated at `xl:` not `lg:` because at 1024-1279px the right-rail
-        (uno-desktop-rail) is already present and the year-aside crowds
-        the main column. The year nav uses `position: sticky` inside the
-        main content grid (not the site-wide rail), so it scrolls into
-        view, pins, and only sits inside this page's viewport. Hidden
-        below xl — the H1 + decorative-line scrolls normally and the
-        page works fine without it. */}
-    <div class="xl:grid xl:grid-cols-[1fr_5rem] xl:gap-8">
+    <div class="timeline-layout" data-reading-list="timeline">
+      <div class="timeline-select" hidden data-year-picker>
+        <label for="timeline-year">{currentUI.ariaYearNavigation}</label>
+        <select id="timeline-year" aria-label={currentUI.ariaYearNavigation}>
+          {years.map(year => <option value={`year-${year}`}>{year}</option>)}
+        </select>
+      </div>
       <div class="min-w-0">
         {years.map((year, idx) => (
           <section
             id={`year-${year}`}
+            data-reading-year
             class:list={[idx === 0 ? 'mt-5' : 'mt-9', 'scroll-mt-20']}
           >
             {/* Year as the only sectional heading. font-time is STIX
@@ -67,6 +66,7 @@ const dateFmt = new Intl.DateTimeFormat(currentLang, {
                 <li>
                   <a
                     href={entry.href}
+                    data-reading-item
                     class:list={[
                       'relative flex items-baseline gap-4',
                       'py-2 c-secondary/85 hover:c-primary transition-colors',
@@ -93,14 +93,14 @@ const dateFmt = new Intl.DateTimeFormat(currentLang, {
         ))}
       </div>
 
-      <aside class="mt-5 hidden xl:sticky xl:top-20 xl:block xl:self-start">
+      <aside class="timeline-years">
         <nav aria-label={currentUI.ariaYearNavigation}>
           <ul class="m-0 list-none p-0 leading-9">
             {years.map(year => (
               <li>
                 <a
                   href={`#year-${year}`}
-                  class="block text-3.5 c-muted font-time tabular-nums transition-colors hover:c-primary"
+                  class="year-link font-time tabular-nums"
                 >
                   {year}
                 </a>
@@ -112,3 +112,37 @@ const dateFmt = new Intl.DateTimeFormat(currentLang, {
     </div>
   </section>
 </Layout>
+
+<script>
+  import { initTimeline } from '@/utils/timeline-navigation'
+
+  initTimeline()
+</script>
+<style>
+  .timeline-layout { position: relative; }
+  [data-reading-year] { scroll-margin-top: 6rem; }
+  [data-reading-item] { display: flex; flex-wrap: wrap; font-size: 1.125rem; line-height: 1.65; min-height: 44px; gap: .75rem; align-items: baseline; }
+  [data-reading-item] > time { flex: 0 0 5.5rem; }
+  [data-reading-item]:lang(en) { font-size: 1.25rem; line-height: 1.43; }
+  [data-reading-item] > span:first-of-type { flex: 1 1 8rem; font-size: inherit; }
+  [data-reading-item] > span:last-of-type { font-size: .75rem; }
+  .timeline-select { position: sticky; top: 0; z-index: 10; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; padding: .5rem 0; background: var(--book-paper); border-bottom: 1px solid var(--book-line); }
+  .timeline-select:not([hidden]) { display: flex; }
+  .timeline-select select { min-width: 0; max-width: 100%; min-height: 44px; border: 1px solid var(--book-sub); border-radius: 3px; padding: .25rem 1rem; background: var(--book-paper); color: var(--book-ink); font: inherit; }
+  .timeline-years { margin-top: 2rem; }
+  .timeline-years ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
+  .year-link { display: block; min-height: 44px; color: var(--book-sub); }
+  .year-link[aria-current] { color: var(--book-tone); text-decoration: underline; text-underline-offset: .3em; font-weight: 700; }
+  .timeline-layout:has(.timeline-select:not([hidden])) .timeline-years { display: none; }
+  @media (max-width: 38.8124em) {
+    [data-reading-item] { gap: .5rem; }
+    [data-reading-item] > time { flex-basis: 4rem; }
+  }
+  @media (min-width: 80em) {
+    @container page-shell (min-width: calc(80rem - 20px)) {
+      .timeline-select:not([hidden]) { display: none; }
+      .timeline-layout:has(.timeline-select:not([hidden])) .timeline-years, .timeline-years { display: block; position: fixed; left: max(1.5rem, calc(50vw - 36rem)); top: 5rem; width: 11rem; margin: 0; max-height: calc(100dvh - 7rem); overflow-y: auto; scrollbar-width: thin; }
+      .timeline-years ul { display: block; }
+    }
+  }
+</style>

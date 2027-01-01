@@ -7,6 +7,9 @@ declare global {
 
   interface Window {
     webkitAudioContext: typeof AudioContext
+    __shioriHeadTransitionListeners?: boolean
+    __shioriGaInitialized?: boolean
+    __shioriFooterSyncInitialized?: boolean
   }
   interface Document {
     startViewTransition: (updateCallback: () => void) => ViewTransition

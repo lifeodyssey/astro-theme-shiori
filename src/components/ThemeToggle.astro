@@ -1,0 +1,28 @@
+---
+import ThemeToggleIcon from '@/assets/icons/theme-toggle.svg'
+import { themeConfig } from '@/config'
+import { getLangFromPath } from '@/i18n/lang'
+import { getUI } from '@/i18n/ui'
+
+interface Props {
+  id: string
+  placement: 'rail' | 'footer'
+}
+const { id, placement } = Astro.props
+const currentUI = getUI(getLangFromPath(Astro.url.pathname))
+const { mode, light, dark } = themeConfig.color
+---
+
+<button
+  {id}
+  type="button"
+  data-theme-toggle
+  class:list={['shell-action', `theme-toggle--${placement}`]}
+  data-default-mode={mode}
+  data-light-mode={light.background}
+  data-dark-mode={dark.background}
+  aria-label={currentUI.ariaToggleTheme}
+  aria-pressed="false"
+>
+  <ThemeToggleIcon class="shell-action-icon" aria-hidden="true" fill="currentColor" />
+</button>

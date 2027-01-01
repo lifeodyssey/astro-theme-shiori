@@ -2,12 +2,13 @@
 // One-off: recover dead external images from the Wayback Machine, upload to R2
 // (same ext/<sha1(orig)> scheme as the main migration), and rewrite content.
 // Env: R2_* (source .env). CONTENT_DIR default ./content.
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
-import fg from 'fast-glob'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import fg from 'fast-glob'
 
 const CONTENT_DIR = resolve(process.env.CONTENT_DIR || 'content')
 const { R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET, R2_PUBLIC_BASE } = process.env
@@ -31,21 +32,32 @@ const RECOVER = [
   ['https://img9.doubanio.com/view/subject/l/public/s1252320.jpg', 'https://img9.doubanio.com/view/subject/l/public/s1252320.jpg', { referer: 'https://book.douban.com/' }],
 ]
 
-function extFromUrl(u) { const m = u.split(/[?#]/)[0].match(/\.([a-z0-9]{1,5})$/i); return m ? m[1].toLowerCase() : 'bin' }
+function extFromUrl(u) {
+  const m = u.split(/[?#]/)[0].match(/\.([a-z0-9]{1,5})$/i)
+  return m ? m[1].toLowerCase() : 'bin'
+}
 const CT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', bmp: 'image/bmp' }
 
 async function dl(url, headers = {}) {
-  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 45000)
+  const ac = new AbortController()
+  const t = setTimeout(() => ac.abort(), 45000)
   try {
     const res = await fetch(url, { signal: ac.signal, redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0', ...(headers.referer ? { referer: headers.referer } : {}) } })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (!res.ok)
+      throw new Error(`HTTP ${res.status}`)
     const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length < 200) throw new Error(`too small (${buf.length}B)`) // reject placeholders/empties
+    if (buf.length < 200)
+      throw new Error(`too small (${buf.length}B)`) // reject placeholders/empties
     return buf
-  } finally { clearTimeout(t) }
+  }
+  finally {
+    clearTimeout(t)
+  }
 }
 
-const mapping = {}; const ok = []; const failed = []
+const mapping = {}
+const ok = []
+const failed = []
 for (const [orig, src, headers] of RECOVER) {
   try {
     const buf = await dl(src, headers || {})
@@ -54,19 +66,34 @@ for (const [orig, src, headers] of RECOVER) {
     await s3.send(new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, Body: buf, ContentType: CT[ext] || 'application/octet-stream', CacheControl: 'public, max-age=31536000, immutable' }))
     mapping[orig] = `${PUBLIC_BASE}/${key}`
     ok.push(`${orig}  (${buf.length}B) -> ${mapping[orig]}`)
-  } catch (e) { failed.push(`${orig}  -> ${e.message}`) }
+  }
+  catch (e) {
+    failed.push(`${orig}  -> ${e.message}`)
+  }
 }
 
 // rewrite content
 const files = await fg('**/*.md', { cwd: CONTENT_DIR, absolute: true })
 const pairs = Object.entries(mapping)
-let changed = 0; let repl = 0
+let changed = 0
+let repl = 0
 for (const f of files) {
-  let txt = await readFile(f, 'utf8'); const before = txt
-  for (const [o, n] of pairs) { if (txt.includes(o)) { repl += txt.split(o).length - 1; txt = txt.split(o).join(n) } }
-  if (txt !== before) { await writeFile(f, txt); changed++ }
+  let txt = await readFile(f, 'utf8')
+  const before = txt
+  for (const [o, n] of pairs) {
+    if (txt.includes(o)) {
+      repl += txt.split(o).length - 1
+      txt = txt.split(o).join(n)
+    }
+  }
+  if (txt !== before) {
+    await writeFile(f, txt)
+    changed++
+  }
 }
 
-console.log(`Recovered+uploaded: ${ok.length}`); ok.forEach(s => console.log('  ✅ ' + s))
-console.log(`Failed: ${failed.length}`); failed.forEach(s => console.log('  ❌ ' + s))
+console.log(`Recovered+uploaded: ${ok.length}`)
+ok.forEach(s => console.log(`  ✅ ${s}`))
+console.log(`Failed: ${failed.length}`)
+failed.forEach(s => console.log(`  ❌ ${s}`))
 console.log(`Rewrote ${repl} references across ${changed} files`)

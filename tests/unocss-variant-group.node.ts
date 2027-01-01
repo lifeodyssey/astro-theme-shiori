@@ -28,7 +28,7 @@ async function loadMagicString(): Promise<MagicStringConstructor> {
 test('uno.config.ts registers custom variant-group transformer with enforce: pre', () => {
   const transformers = unoConfig.transformers ?? []
   const variantGroupTransformer = transformers.find(
-    transformer => transformer.name === 'retypeset:transformer-variant-group-skip-sourcemaps',
+    transformer => transformer.name === 'shiori:transformer-variant-group-skip-sourcemaps',
   )
   assert.ok(variantGroupTransformer, 'Expected custom variant-group transformer in uno.config.ts')
   assert.equal(variantGroupTransformer.enforce, 'pre')

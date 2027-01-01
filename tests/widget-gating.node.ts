@@ -72,7 +72,7 @@ test('rehypeWidgetFeatures detects Markdown directives, fenced code, Mermaid, an
     },
     {
       name: 'github card directive',
-      md: '::github{repo="lifeodyssey/retypeset-odyssey"}',
+      md: '::github{repo="lifeodyssey/astro-theme-shiori"}',
       expected: { hasCodeCopy: false, hasGithubCard: true, hasMediaEmbed: false, hasImageZoom: false },
     },
     {
@@ -276,7 +276,7 @@ test('consumer build mounts only required optional widgets per page and supports
 
   await writeFile(
     join(root, 'astro.config.mjs'),
-    `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset()] })\n`,
+    `import { defineConfig } from 'astro/config'\nimport shiori from '../integration.ts'\nexport default defineConfig({ integrations: [shiori()] })\n`,
   )
 
   await writeFile(
@@ -301,7 +301,7 @@ test('consumer build mounts only required optional widgets per page and supports
 
   await writeFile(
     join(root, 'content/posts/github-post.md'),
-    `---\ntitle: GitHub Post\npublished: 2026-01-04\nlang: en\n---\n\n::github{repo="lifeodyssey/retypeset-odyssey"}\n`,
+    `---\ntitle: GitHub Post\npublished: 2026-01-04\nlang: en\n---\n\n::github{repo="lifeodyssey/astro-theme-shiori"}\n`,
   )
 
   await writeFile(

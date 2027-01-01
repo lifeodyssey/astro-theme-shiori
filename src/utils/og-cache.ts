@@ -4,61 +4,31 @@ import { isAbsolute, join, resolve } from 'node:path'
 import process from 'node:process'
 
 export type RGBColor = [r: number, g: number, b: number]
-export type LogicalSide = 'block-start' | 'inline-end' | 'block-end' | 'inline-start'
-export type LogicalPosition = 'start' | 'center' | 'end'
-export type OgFontWeight
-  = | 'Invisible'
-    | 'Thin'
-    | 'ExtraLight'
-    | 'Light'
-    | 'Normal'
-    | 'Medium'
-    | 'SemiBold'
-    | 'Bold'
-    | 'ExtraBold'
-    | 'Black'
-    | 'ExtraBlack'
-
-export interface OgFontConfig {
-  color?: RGBColor
-  size?: number
-  weight?: OgFontWeight
-  lineHeight?: number
-  families?: string[]
-}
 
 export interface OGImageOptions {
   cacheDir?: string | false
   title: string
   description?: string
-  dir?: 'rtl' | 'ltr'
-  logo?: {
-    path: string
-    size?: [width?: number, height?: number]
-  }
-  bgGradient?: RGBColor[]
-  bgImage?: {
-    path: string
-    fit?: 'cover' | 'contain' | 'none' | 'fill'
-    position?: LogicalPosition | [LogicalPosition, LogicalPosition]
-  }
-  border?: {
-    color?: RGBColor
-    width?: number
-    side?: LogicalSide
-  }
-  padding?: number
-  font?: {
-    title?: OgFontConfig
-    description?: OgFontConfig
-  }
+  lang?: string
+  category?: string
+  date?: string
+  author?: string
+  domain?: string
+  tags?: string
+  brandTitle?: string
+  brandImagePath?: string
+  subtitle?: string
+  localeCode?: string
   fonts?: string[]
   format?: 'PNG' | 'JPEG' | 'WEBP'
   quality?: number
+  // Kept optional for cache-key tests and theme customizers
+  bgColor?: RGBColor
+  accentColor?: RGBColor
 }
 
 export const DEFAULT_OG_CACHE_DIR = '.astro/og-cache'
-const OG_CACHE_KEY_VERSION = 'v2'
+const OG_CACHE_KEY_VERSION = 'shiori-paper-v1'
 const HASHED_CACHE_FILE_RE = /^[0-9a-f]{64}\.(?:png|jpeg|webp)$/
 
 export interface ResolveOgCacheDirOptions {
@@ -71,12 +41,12 @@ export interface ResolveOgCacheDirOptions {
  * Resolve the persistent OG image cache directory.
  *
  * Precedence:
- * 1. `RETYPESET_OG_CACHE_DIR` environment variable (`false` or `0` disables caching)
+ * 1. `SHIORI_OG_CACHE_DIR` (or legacy `RETYPESET_OG_CACHE_DIR`) env var (`false` or `0` disables caching)
  * 2. `ogCacheDir` integration option (`false` disables caching)
  * 3. `<projectRoot>/.astro/og-cache`
  */
 export function resolveOgCacheDir({
-  envDir = process.env.RETYPESET_OG_CACHE_DIR,
+  envDir = process.env.SHIORI_OG_CACHE_DIR ?? process.env.RETYPESET_OG_CACHE_DIR,
   optionDir,
   projectRoot = process.cwd(),
 }: ResolveOgCacheDirOptions = {}): string | false {
@@ -134,10 +104,9 @@ export function createFileHashCache(): (filePath: string) => Promise<string> {
 
 const defaultFileHasher = createFileHashCache()
 
-export interface OgAssetHashes {
+interface OgAssetHashes {
   fonts: string[]
-  logo?: string
-  bgImage?: string
+  brandImage?: string
 }
 
 async function resolveAssetHashes(
@@ -153,24 +122,20 @@ async function resolveAssetHashes(
     }),
   )
 
-  const logo = options.logo?.path
-    ? `file:${await hashFile(options.logo.path)}`
+  const brandImage = options.brandImagePath
+    ? `file:${await hashFile(options.brandImagePath)}`
     : undefined
 
-  const bgImage = options.bgImage?.path
-    ? `file:${await hashFile(options.bgImage.path)}`
-    : undefined
-
-  return { fonts, logo, bgImage }
+  return { fonts, brandImage }
 }
 
 /**
  * Compute a deterministic SHA-256 cache key for an OG image render.
  *
- * Absolute filesystem paths for fonts/logo/bgImage are excluded and replaced by
- * their SHA-256 content hashes so cached PNGs are portable across CI runners
- * and local workspaces while automatically invalidating on any content, asset,
- * or render option change.
+ * Absolute filesystem paths for fonts and optional brand wordmark PNGs are
+ * replaced by their SHA-256 content hashes so cached PNGs stay portable across
+ * workspaces while invalidating automatically on any content, asset, or option
+ * change.
  */
 export async function computeOgCacheKey(
   options: OGImageOptions,
@@ -181,24 +146,18 @@ export async function computeOgCacheKey(
     version: OG_CACHE_KEY_VERSION,
     title: options.title,
     description: options.description ?? '',
-    dir: options.dir ?? 'ltr',
-    bgGradient: options.bgGradient ?? [[0, 0, 0]],
-    bgImage: options.bgImage
-      ? {
-          fit: options.bgImage.fit,
-          position: options.bgImage.position,
-          hash: assetHashes.bgImage,
-        }
-      : undefined,
-    border: options.border ?? {},
-    padding: options.padding ?? 60,
-    logo: options.logo
-      ? {
-          size: options.logo.size,
-          hash: assetHashes.logo,
-        }
-      : undefined,
-    font: options.font ?? {},
+    lang: options.lang ?? 'zh',
+    category: options.category ?? '',
+    date: options.date ?? '',
+    author: options.author ?? '',
+    domain: options.domain ?? '',
+    tags: options.tags ?? '',
+    brandTitle: options.brandTitle ?? '',
+    brandImage: assetHashes.brandImage,
+    subtitle: options.subtitle ?? '',
+    localeCode: options.localeCode ?? '',
+    bgColor: options.bgColor,
+    accentColor: options.accentColor,
     fonts: assetHashes.fonts,
     format: options.format ?? 'PNG',
     quality: options.quality ?? 90,

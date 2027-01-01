@@ -11,7 +11,49 @@
 
 /* Customized Post Title */
 .heti .post-title {
-  --at-apply: 'mb-2.5 mt-0 text-[1.5625rem] leading-[1.35] font-bold c-primary lg:(mb-2 text-9 leading-1.33em)';
+  margin: 0 0 var(--book-meta-gap);
+  color: var(--book-ink);
+  font-size: clamp(1.5rem, 7.1vw, 1.875rem);
+  font-weight: 600;
+  line-height: 1.44;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+
+.reading-page .heti {
+  color: var(--book-copy);
+  font-size: 1.0625rem;
+  line-height: 1.88;
+  letter-spacing: normal;
+  min-width: 0;
+}
+.reading-page .heti:lang(en) { font-size: 1.1875rem; line-height: 1.62; }
+.heti .post-title:lang(en) { font-size: clamp(1.875rem, 8.56vw, 2.25rem); line-height: 1.16; }
+.reading-page .heti #post-date { margin-bottom: 2rem; color: var(--book-sub); font: 400 .875rem/1.6 var(--font-ui); }
+.reading-page .heti :where(p:not(.no-heti):not(.no-heti *)) {
+  margin-bottom: var(--book-paragraph-gap);
+  text-align: start;
+}
+.reading-page .heti :where(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 2rem; letter-spacing: normal; }
+.reading-page .heti #post-content :where(h1, h2) { font-size: 1.5rem; line-height: 1.5; }
+.reading-page .heti :where(pre, code) { font-family: var(--font-mono); font-size: .82em; font-weight: 500; line-height: 1.5; }
+.reading-page .heti pre code { font-size: inherit; }
+.reading-page .heti :where(pre) { background: var(--book-well) !important; border-radius: 3px; scrollbar-color: var(--book-sub) transparent; }
+.reading-page .heti .code-block-wrapper { background: var(--book-well); border-color: var(--book-line); border-radius: 3px; }
+.reading-page .heti .code-block-header { border-color: var(--book-line); }
+.reading-page .heti :where(code:not(pre code)) { border: 0; border-radius: 3px; background: var(--book-well); }
+.reading-page .heti :where(figcaption, .footnotes) { color: var(--book-sub); font-size: .875rem; line-height: 1.6; }
+.reading-page .heti :where(time, .code-block-lang) { font-variant-numeric: tabular-nums; }
+.reading-page .heti :where(table) { font-size: .875em; }
+
+@media (min-width: 38.8125em) {
+  @container page-shell (min-width: calc(38.8125rem - 20px)) {
+    .reading-page .heti { font-size: 1.1875rem; line-height: 1.92; }
+    .reading-page .heti:lang(en) { font-size: 1.3125rem; line-height: 1.64; }
+    .heti .post-title { font-size: 2.25rem; }
+    .heti .post-title:lang(en) { font-size: 2.625rem; }
+    .reading-page .heti #post-content :where(h1, h2) { font-size: 1.75rem; }
+  }
 }
 
 /* Headings */
@@ -46,6 +88,12 @@
 /* Paragraphs */
 .heti :where(p:not(.no-heti):not(.no-heti *)) {
   --at-apply: 'mb-4 text-pretty cjk:text-justify';
+}
+@media (max-width: 38.8124em) {
+  html:lang(zh) .reading-page .heti :where(p:not(.no-heti):not(.no-heti *)),
+  html:lang(ja) .reading-page .heti :where(p:not(.no-heti):not(.no-heti *)) {
+    text-align: start;
+  }
 }
 
 /* Links */
@@ -138,7 +186,7 @@ html.dark .heti pre span {
   --at-apply: 'relative pl-8';
 }
 .heti code span.line::before {
-  --at-apply: 'absolute left-0 w-4 c-muted leading-1.9em';
+  --at-apply: 'absolute left-0 w-4 c-muted leading-1.5em';
   content: counter(line);
   counter-increment: line;
   direction: rtl;

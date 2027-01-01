@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import retypeset from '../integration.ts'
+import shiori from '../integration.ts'
 
 const cases: { name: string, input: AstroConfig['prefetch'], expected: AstroConfig['prefetch'] }[] = [
   {
@@ -29,9 +29,9 @@ const cases: { name: string, input: AstroConfig['prefetch'], expected: AstroConf
 
 for (const { name, input, expected } of cases) {
   test(name, async (t) => {
-    const root = await mkdtemp(join(tmpdir(), 'retypeset-prefetch-'))
+    const root = await mkdtemp(join(tmpdir(), 'shiori-prefetch-'))
     t.after(() => rm(root, { recursive: true, force: true }))
-    const hook = retypeset().hooks['astro:config:setup']!
+    const hook = shiori().hooks['astro:config:setup']!
     type HookContext = Parameters<typeof hook>[0]
     // This hook only reads root and prefetch from the incoming Astro config.
     const config = { root: pathToFileURL(`${root}/`), prefetch: input } as AstroConfig

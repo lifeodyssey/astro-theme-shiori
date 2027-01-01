@@ -98,7 +98,7 @@ test('consumer build marks all five content templates, ignores article widgets/c
 
   await writeFile(
     join(root, 'astro.config.mjs'),
-    `import { defineConfig } from 'astro/config'\nimport retypeset from '../integration.ts'\nexport default defineConfig({ integrations: [retypeset({ config: './config.yaml' })] })\n`,
+    `import { defineConfig } from 'astro/config'\nimport shiori from '../integration.ts'\nexport default defineConfig({ integrations: [shiori({ config: './config.yaml' })] })\n`,
   )
 
   await writeFile(
@@ -203,9 +203,11 @@ Unique dynamic collection prose.
   assert.ok(postHtml.querySelector('#back-button[data-pagefind-ignore]'), 'post #back-button must have data-pagefind-ignore')
   assert.ok(postHtml.querySelector('#toc-container[data-pagefind-ignore]'), 'post #toc-container must have data-pagefind-ignore')
   assert.ok(
-    postHtml.querySelector('#floating-reading-controls[data-pagefind-ignore]'),
-    'post #floating-reading-controls must have data-pagefind-ignore',
+    postHtml.querySelector('#reading-toc-dock[data-pagefind-ignore]'),
+    'post #reading-toc-dock must have data-pagefind-ignore',
   )
+  assert.ok(postHtml.querySelector('[data-article-find][data-pagefind-ignore]'), 'article find UI must not enter the site search index')
+  assert.ok(postHtml.querySelector('.reading-return[data-pagefind-ignore]'), 'reading return label must not enter the site search index')
   assert.ok(postHtml.querySelector('#post-copyright[data-pagefind-ignore]'), 'post #post-copyright must have data-pagefind-ignore')
   assert.ok(
     postHtml.querySelector('#post-content .code-block-header[data-pagefind-ignore] .code-block-lang'),
@@ -226,8 +228,8 @@ Unique dynamic collection prose.
     assert.ok(html.querySelector('#back-button[data-pagefind-ignore]'), `${rel} #back-button must have data-pagefind-ignore`)
     assert.ok(html.querySelector('#toc-container[data-pagefind-ignore]'), `${rel} #toc-container must have data-pagefind-ignore`)
     assert.ok(
-      html.querySelector('#floating-reading-controls[data-pagefind-ignore]'),
-      `${rel} #floating-reading-controls must have data-pagefind-ignore`,
+      html.querySelector('#reading-toc-dock[data-pagefind-ignore]'),
+      `${rel} #reading-toc-dock must have data-pagefind-ignore`,
     )
     assertChromeIgnored(html, rel)
   }

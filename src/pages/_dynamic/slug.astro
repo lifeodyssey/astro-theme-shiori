@@ -12,7 +12,7 @@ import type { Language } from '@/i18n/config'
 import type { DynamicEntry } from '@/utils/dynamic-collections'
 import { render } from 'astro:content'
 // @ts-ignore - virtual module provided by the integration
-import { dynamicCollections } from 'virtual:retypeset/dynamic-collections'
+import { dynamicCollections } from 'virtual:shiori/dynamic-collections'
 import PostDate from '@/components/PostDate.astro'
 import BackButton from '@/components/Widgets/BackButton.astro'
 import TOC from '@/components/Widgets/TOC.astro'
@@ -69,6 +69,7 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
 <Layout
   postTitle={entry.data.title}
   postSlug={`${collection}/${entry.id}`}
+  ogImage={entry.data.ogImage}
   supportedLangs={supportedLangs}
   hasMath={Boolean(remarkPluginFrontmatter?.hasMath)}
   hasProse
