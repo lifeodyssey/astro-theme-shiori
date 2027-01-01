@@ -201,6 +201,7 @@ function markMatch(match: Match) {
 /** Owns one page's dialog, query, result state, marks and event listeners. */
 export function initArticleFind(root: HTMLElement, locale = root.dataset.lang || 'en'): () => void {
   const article = root.closest<HTMLElement>('[data-article-find-root]')
+  const content = article?.querySelector<HTMLElement>('[data-article-find-content]') ?? null
   const dialog = root.querySelector('dialog')
   const input = root.querySelector<HTMLInputElement>('[data-find-input]')
   const results = root.querySelector<HTMLElement>('[data-find-results]')
@@ -220,11 +221,30 @@ export function initArticleFind(root: HTMLElement, locale = root.dataset.lang ||
   let composing = false
   let restoreTargetFocus: (() => void) | undefined
   let index: Passage[] | undefined
+  let indexedDisclosures = disclosureState()
+
+  function disclosureState(): string {
+    if (!content)
+      return ''
+    return Array.from(content.querySelectorAll('details'), details => (details.open ? '1' : '0')).join('')
+  }
 
   function currentIndex() {
-    if (clearMarks(article!) || !index)
+    const disclosures = disclosureState()
+    if (clearMarks(article!) || !index || disclosures !== indexedDisclosures) {
+      indexedDisclosures = disclosures
       index = passages(article!, locale, labels.intro)
+    }
     return index
+  }
+
+  function invalidateDisclosures() {
+    index = undefined
+    indexedDisclosures = disclosureState()
+    if (query)
+      search(true)
+    else
+      clearMarks(article!)
   }
 
   function updateReopen() {
@@ -257,9 +277,9 @@ export function initArticleFind(root: HTMLElement, locale = root.dataset.lang ||
       input!.removeAttribute('aria-activedescendant')
   }
 
-  function search() {
+  function search(force = false) {
     const next = input!.value.trim()
-    if (next === query)
+    if (!force && next === query)
       return
     query = next
     selectedId = ''
@@ -344,6 +364,8 @@ export function initArticleFind(root: HTMLElement, locale = root.dataset.lang ||
   function open(trigger: HTMLElement) {
     returnFocus = trigger
     syncViewport()
+    if (disclosureState() !== indexedDisclosures)
+      invalidateDisclosures()
     if (!dialog!.open) {
       dialog!.returnValue = ''
       dialog!.showModal()
@@ -416,6 +438,10 @@ export function initArticleFind(root: HTMLElement, locale = root.dataset.lang ||
     if (!dialog.open && dialog.returnValue !== 'selected')
       focusOpener()
   }, options)
+  content?.addEventListener('toggle', (event) => {
+    if (event.target instanceof HTMLDetailsElement)
+      invalidateDisclosures()
+  }, { capture: true, signal: abort.signal })
   window.visualViewport?.addEventListener('resize', syncViewport, options)
   window.visualViewport?.addEventListener('scroll', syncViewport, options)
   window.addEventListener('resize', syncViewport, options)

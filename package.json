@@ -77,6 +77,7 @@
     "test:og": "tsx --test tests/og.node.ts",
     "test:shiori-rename-ogimage": "tsx --test tests/shiori-rename-ogimage.node.ts",
     "test:reading-history-controller": "node --experimental-vm-modules --test tests/reading-history-controller.node.ts",
+    "test:article-find": "tsx --test tests/article-find.node.ts",
     "test:description": "tsx --test tests/description.node.ts",
     "test:reading-time": "tsx --test tests/reading-time.node.ts",
     "test:feed-security": "tsx --test tests/feed-security.node.ts",

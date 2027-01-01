@@ -270,3 +270,73 @@ test('CSS-hidden or disconnected mobile opener falls back to a visible trigger a
   assert.equal(await opener.evaluate(el => document.activeElement === el), true)
   await page.close()
 })
+
+test('expanding or collapsing a content <details> block invalidates the index and refreshes unchanged queries', async () => {
+  const foldArticle = `<article data-article-find-root><h1 data-article-find-title>折叠测试</h1>${controls}<div data-article-find-content>
+    <p id="visible-para">公开段落。</p>
+    <details id="fold-section"><summary>展开详情</summary><p id="fold-secret">折叠里的暗语 token。</p></details>
+  </div></article>`
+
+  for (const fallback of [false, true]) {
+    const page = await fixture(foldArticle, 'zh', fallback)
+    const opener = page.locator('[data-article-find-open]').first()
+
+    // 1. Search while <details> is collapsed: secret inside <details> must not match
+    await opener.click()
+    await page.locator('input').fill('暗语')
+    assert.equal(await page.locator('[data-find-result]').count(), 0)
+
+    // Close dialog, expand <details> via user click on <summary>, reopen with unchanged query
+    await page.keyboard.press('Escape')
+    await page.locator('#fold-section > summary').click()
+    assert.equal(await page.locator('#fold-section').evaluate(el => (el as HTMLDetailsElement).open), true)
+
+    await opener.click()
+    assert.equal(await page.locator('input').inputValue(), '暗语')
+    assert.equal(await page.locator('[data-find-result]').count(), 1)
+    assert.match(await page.locator('[data-find-result]').first().textContent() || '', /折叠里的暗语/)
+
+    // Selecting the now-visible match highlights it
+    await page.locator('[data-find-result]').first().click()
+    const highlightedAfterExpand = await page.evaluate(() => {
+      const registry = (CSS as unknown as { highlights?: Map<string, Iterable<Range>> }).highlights
+      if (registry?.has('article-find-match'))
+        return [...registry.get('article-find-match')!].map(r => r.toString())
+      return Array.from(document.querySelectorAll('mark[data-article-find-mark]')).map(n => n.textContent)
+    })
+    assert.deepEqual(highlightedAfterExpand, ['暗语'])
+
+    // 2. Collapse <details>: stale highlight clears on toggle and reopening with the same query drops hidden matches
+    await page.locator('#fold-section > summary').click()
+    assert.equal(await page.locator('#fold-section').evaluate(el => (el as HTMLDetailsElement).open), false)
+    await page.waitForFunction(() => {
+      const registry = (CSS as unknown as { highlights?: Map<string, Iterable<Range>> }).highlights
+      const hasHighlight = Boolean(registry?.has('article-find-match'))
+      const hasMarks = document.querySelectorAll('mark[data-article-find-mark]').length > 0
+      return !hasHighlight && !hasMarks
+    })
+
+    await opener.click()
+    assert.equal(await page.locator('input').inputValue(), '暗语')
+    assert.equal(await page.locator('[data-find-result]').count(), 0)
+    assert.equal(await page.locator('[data-find-result][aria-current="true"]').count(), 0)
+
+    // 3. Toggling <details> while dialog is open refreshes results live
+    await page.locator('#fold-section').evaluate((el) => {
+      (el as HTMLDetailsElement).open = true
+    })
+    await page.waitForFunction(() => document.querySelectorAll('[data-find-result]').length === 1)
+    await page.locator('#fold-section').evaluate((el) => {
+      (el as HTMLDetailsElement).open = false
+    })
+    await page.waitForFunction(() => document.querySelectorAll('[data-find-result]').length === 0)
+
+    // 4. Disposing cleans up the toggle listener without throwing on subsequent disclosure changes
+    await page.evaluate(() => {
+      (window as unknown as { disposeFind: () => void }).disposeFind()
+      ;(document.querySelector('#fold-section') as HTMLDetailsElement).open = true
+    })
+    assert.equal(await page.locator('[data-find-result]').count(), 0)
+    await page.close()
+  }
+})

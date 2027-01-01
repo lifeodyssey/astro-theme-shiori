@@ -117,6 +117,9 @@ jobs:
       - name: Test subtractive reading-history controller
         run: pnpm test:reading-history-controller
 
+      - name: Test in-article find indexing and disclosure invalidation
+        run: pnpm test:article-find
+
       - name: Test referenced-only feed image virtual module
         run: pnpm test:feed-images
 
