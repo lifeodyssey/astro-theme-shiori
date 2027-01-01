@@ -20,14 +20,15 @@ const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 
 function inspectPageWidgets(html: ReturnType<typeof parse>) {
   const scripts = html.querySelectorAll('script')
+  const hasExternalScript = (pattern: RegExp) => scripts.some(s => pattern.test(s.getAttribute('src') ?? ''))
   const hasCodeCopy = html.querySelector('#code-copy-status') !== null
-    || scripts.some(s => !s.getAttribute('src') && s.rawText.includes('code-copy-status'))
-  const hasGithubCard = scripts.some(s => !s.getAttribute('src') && s.rawText.includes('gc-container'))
-  const hasMediaEmbed = scripts.some(s => /MediaEmbed/.test(s.getAttribute('src') ?? ''))
+    || hasExternalScript(/CodeCopyButton/)
+  const hasGithubCard = hasExternalScript(/GithubCard/)
+  const hasMediaEmbed = hasExternalScript(/MediaEmbed/)
   const hasImageZoom = html.querySelector('#image-zoom-dialog') !== null
-    || scripts.some(s => !s.getAttribute('src') && s.rawText.includes('image-zoom-dialog'))
+    || hasExternalScript(/ImageZoom/)
   const hasSearchModal = html.querySelector('#search-modal') !== null
-  const hasSoundEffect = scripts.some(s => !s.getAttribute('src') && s.rawText.includes('#language-switcher'))
+  const hasSoundEffect = hasExternalScript(/SoundEffect/)
 
   return {
     hasCodeCopy,

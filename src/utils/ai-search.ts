@@ -1,4 +1,7 @@
+import { GA_CRAWLER_UA_PATTERN_SOURCE } from './ga-crawler'
 import { collapseAndRankSearchResults } from './multilingual-search'
+
+export { GA_CRAWLER_UA_PATTERN_SOURCE }
 
 export const DEFAULT_AI_SEARCH_MAX_RESULTS = 8
 export const DEFAULT_AI_SEARCH_TIMEOUT_MS = 5000
@@ -10,13 +13,6 @@ export const MIN_ASK_AI_TIMEOUT_MS = 1000
 export const MAX_ASK_AI_TIMEOUT_MS = 120_000
 export const AI_SEARCH_CACHE_MAX_ENTRIES = 64
 export const MAX_EXCERPT_LENGTH = 220
-
-/**
- * Pattern source matching Cloudflare AI Search crawler and common headless
- * browser crawler user agents. Passed to the existing inline GA4 script in
- * `Head.astro` when `seo.filterGaCrawler` is enabled.
- */
-export const GA_CRAWLER_UA_PATTERN_SOURCE = 'Cloudflare-AI-Search(?:-External)?|HeadlessChrome|PhantomJS|Puppeteer|Playwright'
 
 const GA_CRAWLER_UA_REGEX = new RegExp(GA_CRAWLER_UA_PATTERN_SOURCE, 'i')
 

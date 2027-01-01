@@ -82,7 +82,7 @@ test('registers Partytown without GA4 forwarders when umamiAnalyticsID is config
   assert.ok(!bootstrap.includes('"gtag"'), 'Partytown config must not forward gtag')
 })
 
-test('GA4 build renders plain async and inline scripts without Partytown assets or bootstrap', async (t) => {
+test('GA4 build renders external async and hoisted module scripts without Partytown or inline GA4', async (t) => {
   const tempDir = await mkdtemp(join(tmpdir(), 'shiori-ga4-build-'))
   t.after(() => rm(tempDir, { recursive: true, force: true }))
 
@@ -127,18 +127,31 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
   assert.equal(doc.querySelector('script[type="text/partytown"]'), null, 'must not render any type="text/partytown" script')
   assert.ok(!indexHtml.includes('/~partytown/'), 'must not inject Partytown bootstrap script')
 
-  // External GA4 script is plain async
+  // External GA4 script is plain async with data attributes
   const gaExternal = doc.querySelector('head script[src="https://www.googletagmanager.com/gtag/js?id=G-TEST123456"]')
   assert.ok(gaExternal, 'must render the external GA4 script tag')
   assert.ok(gaExternal.hasAttribute('async'), 'external GA4 script must have async attribute')
   assert.equal(gaExternal.getAttribute('type'), undefined, 'external GA4 script must not have type="text/partytown"')
+  assert.equal(gaExternal.getAttribute('data-ga-id'), 'G-TEST123456', 'external GA4 script must carry data-ga-id')
 
-  // Inline GA4 init script is plain inline, configures gtag once, and guards against duplicate setup
+  // No inline GA4 init script in <head>; GA4 init is externalized to /_astro/*.js
   const inlineScripts = doc.querySelectorAll('head script:not([src])')
-  const gaInit = inlineScripts.find(s => s.textContent.includes('dataLayer') && s.textContent.includes('gtag'))
-  assert.ok(gaInit, 'must render the inline GA4 initialization script')
-  assert.equal(gaInit.getAttribute('type'), undefined, 'inline GA4 script must not have type="text/partytown"')
-  assert.ok(gaInit.textContent.includes('G-TEST123456'), 'inline GA4 script must embed googleAnalyticsID')
+  const inlineGaInit = inlineScripts.find(s => s.textContent.includes('dataLayer') && s.textContent.includes('gtag'))
+  assert.equal(inlineGaInit, undefined, 'must not inline GA4 initialization script into HTML')
+
+  const moduleScripts = doc.querySelectorAll('script[type="module"][src^="/_astro/"]')
+  let gaBundleCode = ''
+  for (const scriptTag of moduleScripts) {
+    const src = scriptTag.getAttribute('src')
+    if (!src)
+      continue
+    const code = await readFile(join(outDir, src.replace(/^\//, '')), 'utf8')
+    if (code.includes('dataLayer') && code.includes('gtag')) {
+      gaBundleCode = code
+      break
+    }
+  }
+  assert.ok(gaBundleCode, 'must emit an external /_astro/*.js module for GA4 initialization')
 
   const listeners: Record<string, Array<() => void>> = {}
   const mockLocation = {
@@ -148,6 +161,18 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
   }
   const mockDocument = {
     title: 'Home | Shiori',
+    querySelector(selector: string) {
+      if (selector === 'script[data-ga-id]') {
+        return {
+          dataset: {
+            gaId: gaExternal.getAttribute('data-ga-id') ?? '',
+            gaCustomJs: gaExternal.getAttribute('data-ga-custom-js') ?? '',
+            gaFilterCrawler: gaExternal.getAttribute('data-ga-filter-crawler') ?? '',
+          },
+        }
+      }
+      return null
+    },
     addEventListener(event: string, listener: () => void) {
       listeners[event] ??= []
       listeners[event].push(listener)
@@ -160,19 +185,19 @@ test('GA4 build renders plain async and inline scripts without Partytown assets 
   }
   mockWindow.window = mockWindow
   const context = vm.createContext(mockWindow)
-  vm.runInContext(gaInit.textContent, context)
-  assert.equal(typeof mockWindow.gtag, 'function', 'inline GA4 script must define window.gtag')
-  assert.ok(Array.isArray(mockWindow.dataLayer), 'inline GA4 script must initialize window.dataLayer')
+  vm.runInContext(gaBundleCode, context)
+  assert.equal(typeof mockWindow.gtag, 'function', 'external GA4 module must define window.gtag')
+  assert.ok(Array.isArray(mockWindow.dataLayer), 'external GA4 module must initialize window.dataLayer')
   const entries = (mockWindow.dataLayer as IArguments[]).map(args => structuredClone([...args]))
-  assert.equal(entries.length, 2, 'inline GA4 script must queue js and config calls')
+  assert.equal(entries.length, 2, 'external GA4 module must queue js and config calls')
   assert.equal(entries[0][0], 'js')
   assert.deepEqual(entries[1], ['config', 'G-TEST123456', { send_page_view: false }])
   assert.equal(listeners['astro:page-load']?.length, 1, 'must register a single astro:page-load listener')
 
-  // Re-running the inline script must not duplicate js/config setup or listeners
-  vm.runInContext(gaInit.textContent, context)
-  assert.equal((mockWindow.dataLayer as unknown[]).length, 2, 're-running GA4 init script must not duplicate setup')
-  assert.equal(listeners['astro:page-load']?.length, 1, 're-running GA4 init script must not register duplicate listeners')
+  // Re-running the external module must not duplicate js/config setup or listeners
+  vm.runInContext(gaBundleCode, context)
+  assert.equal((mockWindow.dataLayer as unknown[]).length, 2, 're-running GA4 init module must not duplicate setup')
+  assert.equal(listeners['astro:page-load']?.length, 1, 're-running GA4 init module must not register duplicate listeners')
 
   // Initial load and subsequent SPA navigations emit one page_view each with updated route metadata
   for (const listener of listeners['astro:page-load']) {
@@ -266,10 +291,22 @@ test('GA4 build with customGoogleAnalyticsJS preserves transport_url alongside s
   const gaExternal = doc.querySelector(`head script[src="${customJsUrl}"]`)
   assert.ok(gaExternal, 'must render the external GA4 script tag with customGoogleAnalyticsJS')
   assert.ok(gaExternal.hasAttribute('async'), 'external GA4 script must have async attribute')
+  assert.equal(gaExternal.getAttribute('data-ga-id'), 'G-CUSTOM1234')
+  assert.equal(gaExternal.getAttribute('data-ga-custom-js'), customJsUrl)
 
-  const inlineScripts = doc.querySelectorAll('head script:not([src])')
-  const gaInit = inlineScripts.find(s => s.textContent.includes('dataLayer') && s.textContent.includes('gtag'))
-  assert.ok(gaInit, 'must render the inline GA4 initialization script')
+  const moduleScripts = doc.querySelectorAll('script[type="module"][src^="/_astro/"]')
+  let gaBundleCode = ''
+  for (const scriptTag of moduleScripts) {
+    const src = scriptTag.getAttribute('src')
+    if (!src)
+      continue
+    const code = await readFile(join(outDir, src.replace(/^\//, '')), 'utf8')
+    if (code.includes('dataLayer') && code.includes('gtag')) {
+      gaBundleCode = code
+      break
+    }
+  }
+  assert.ok(gaBundleCode, 'must emit an external /_astro/*.js module for GA4 initialization')
 
   const listeners: Record<string, Array<() => void>> = {}
   const mockWindow: Record<string, unknown> = {
@@ -277,6 +314,18 @@ test('GA4 build with customGoogleAnalyticsJS preserves transport_url alongside s
     location: { href: 'https://zhenjia.dev/', pathname: '/', search: '' },
     document: {
       title: 'Home',
+      querySelector(selector: string) {
+        if (selector === 'script[data-ga-id]') {
+          return {
+            dataset: {
+              gaId: gaExternal.getAttribute('data-ga-id') ?? '',
+              gaCustomJs: gaExternal.getAttribute('data-ga-custom-js') ?? '',
+              gaFilterCrawler: gaExternal.getAttribute('data-ga-filter-crawler') ?? '',
+            },
+          }
+        }
+        return null
+      },
       addEventListener(event: string, listener: () => void) {
         listeners[event] ??= []
         listeners[event].push(listener)
@@ -285,7 +334,7 @@ test('GA4 build with customGoogleAnalyticsJS preserves transport_url alongside s
   }
   mockWindow.window = mockWindow
   const context = vm.createContext(mockWindow)
-  vm.runInContext(gaInit.textContent, context)
+  vm.runInContext(gaBundleCode, context)
 
   const entries = (mockWindow.dataLayer as IArguments[]).map(args => structuredClone([...args]))
   assert.deepEqual(entries[1], ['config', 'G-CUSTOM1234', {

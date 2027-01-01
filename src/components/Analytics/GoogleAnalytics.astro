@@ -1,0 +1,27 @@
+---
+interface Props {
+  googleAnalyticsID: string
+  customGoogleAnalyticsJS?: string
+  filterGaCrawler?: boolean
+}
+
+const {
+  googleAnalyticsID,
+  customGoogleAnalyticsJS = '',
+  filterGaCrawler = false,
+} = Astro.props
+---
+
+<script
+  is:inline
+  async
+  src={customGoogleAnalyticsJS || `https://www.googletagmanager.com/gtag/js?id=${googleAnalyticsID}`}
+  data-ga-id={googleAnalyticsID}
+  data-ga-custom-js={customGoogleAnalyticsJS || undefined}
+  data-ga-filter-crawler={filterGaCrawler ? 'true' : undefined}
+/>
+<script>
+  import { initGoogleAnalytics } from '@/utils/google-analytics'
+
+  initGoogleAnalytics()
+</script>

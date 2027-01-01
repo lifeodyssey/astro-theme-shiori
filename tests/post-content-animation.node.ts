@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 import { chromium } from '@playwright/test'
+import { initHeadTransitions } from '../src/utils/head-transitions.ts'
 
 const REPO_ROOT = new URL('..', import.meta.url)
 
@@ -189,6 +190,7 @@ function runHeadScriptHarness(
   })
 
   vm.runInContext(scriptSource, context)
+  initHeadTransitions(win as unknown as Window, doc as unknown as Document)
 
   return {
     doc,
@@ -280,12 +282,20 @@ test('Head.astro omits data-soft-nav on cold loads and sets it on astro:before-s
   const headSource = await readRepoFile('src/layouts/Head.astro')
   const scriptSource = extractHeadInlineScript(headSource)
 
+  assert.equal(scriptSource.includes('astro:before-swap'), false, 'Head.astro inline script must not embed View Transition listeners')
+  assert.equal(scriptSource.includes('scheduleSoftNavCleanup'), false, 'Head.astro inline script must not embed soft-nav cleanup')
+  assert.equal(scriptSource.includes('dataLayer'), false, 'Head.astro inline script must not embed GA4 setup')
+  assert.ok(headSource.includes('initHeadTransitions'), 'Head.astro must invoke externalized initHeadTransitions')
+
   // 1. Cold load with motion enabled: no data-soft-nav
   const normal = runHeadScriptHarness(scriptSource, {
     reduceMotion: false,
     prefersReducedMotion: false,
     supportsViewTransitions: true,
   })
+  assert.equal(typeof normal.win.__shioriHead?.initTheme, 'function', 'Inline script must expose initTheme on window.__shioriHead')
+  assert.equal(typeof normal.win.__shioriHead?.initMotionPref, 'function', 'Inline script must expose initMotionPref on window.__shioriHead')
+  assert.equal(typeof normal.win.__shioriHead?.activateAsyncStylesheets, 'function', 'Inline script must expose activateAsyncStylesheets on window.__shioriHead')
   assert.equal(normal.doc.documentElement.hasAttribute('data-soft-nav'), false, 'Cold load must omit data-soft-nav')
   assert.equal(normal.doc.documentElement.classList.contains('reduce-motion'), false)
 

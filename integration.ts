@@ -643,6 +643,14 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
             },
           },
           vite: {
+            build: {
+              assetsInlineLimit(filePath: string) {
+                if (/\.m?js$/i.test(filePath)) {
+                  return false
+                }
+                return undefined
+              },
+            },
             plugins: [
               {
                 // Vite 7 (Astro 6) is stricter about resolve.alias replacements:
