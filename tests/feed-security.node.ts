@@ -8,6 +8,8 @@ import { getEntryDescription } from '../src/utils/description.ts'
 import {
   escapeFeedHtmlText,
   normalizeAtomEntryTitles,
+  renderFeedMarkdown,
+  sanitizeFeedHtml,
   sanitizeFeedPlainTitle,
 } from '../src/utils/feed-markdown.ts'
 
@@ -171,4 +173,43 @@ test('src/utils/feed.ts sanitizes item titles, escapes descriptions, and normali
   assert.match(feedSource, /title:\s*sanitizeFeedPlainTitle\(post\.data\.title\)/)
   assert.match(feedSource, /description:\s*escapeFeedHtmlText\(getPostDescription\(post,\s*'feed'\)\)/)
   assert.match(feedSource, /normalizeAtomEntryTitles\(feed\.atom1\(\)\)/)
+})
+
+test('renderFeedMarkdown and sanitizeFeedHtml transform :::lang and :lang directives and preserve valid lang attributes', () => {
+  const body = [
+    ':::lang[ja]',
+    'こんにちは *世界*',
+    ':::',
+    '',
+    '> :::lang{lang="en"}',
+    '> Quoted English passage.',
+    '> :::',
+    '',
+    'Inline :lang[繁體]{lang="zh-tw"} and invalid :lang[safe]{lang="bad\\" onclick=1"} and bad block:',
+    '',
+    ':::lang[invalid" data-canary="1]',
+    'Still readable.',
+    ':::',
+  ].join('\n')
+
+  const rendered = renderFeedMarkdown(body)
+  const sanitized = sanitizeFeedHtml(rendered)
+
+  assert.ok(!sanitized.includes(':::lang'), `feed HTML must not leak :::lang (got: ${sanitized})`)
+  assert.ok(!sanitized.includes(':lang['), `feed HTML must not leak :lang[ (got: ${sanitized})`)
+  assert.ok(!sanitized.includes('data-canary'), `feed HTML must not leak data-canary (got: ${sanitized})`)
+  assert.ok(!sanitized.includes('onclick'), `feed HTML must not leak onclick (got: ${sanitized})`)
+  assert.ok(sanitized.includes('<div lang="ja">'), `expected <div lang="ja"> (got: ${sanitized})`)
+  assert.ok(sanitized.includes('<blockquote>\n<div lang="en">'), `expected blockquote > div[lang="en"] (got: ${sanitized})`)
+  assert.ok(sanitized.includes('<span lang="zh-TW">繁體</span>'), `expected <span lang="zh-TW"> (got: ${sanitized})`)
+  assert.ok(sanitized.includes('Still readable.'), `invalid block body must stay readable (got: ${sanitized})`)
+  assert.ok(sanitized.includes('and invalid safe and bad block:'), `invalid inline body must unwrap cleanly (got: ${sanitized})`)
+
+  // Verify feedSanitizeOptions allows lang on div, blockquote, p, and span
+  const rawLangHtml = '<div lang="ja"><blockquote lang="en"><p lang="zh-CN"><span lang="zh-TW" onclick="alert(1)">ok</span></p></blockquote></div>'
+  const cleanLangHtml = sanitizeFeedHtml(rawLangHtml)
+  assert.equal(
+    cleanLangHtml,
+    '<div lang="ja"><blockquote lang="en"><p lang="zh-CN"><span lang="zh-TW">ok</span></p></blockquote></div>',
+  )
 })

@@ -8,6 +8,40 @@ const admonitionTypes = {
   caution: 'CAUTION',
 }
 
+// Strict BCP 47 language tag syntax (language[-script][-region][-variant]*)
+const BCP47_LANG_RE = /^[A-Z]{2,3}(?:-[A-Z]{4})?(?:-(?:[A-Z]{2}|\d{3}))?(?:-[A-Z0-9]{5,8})*$/i
+
+/**
+ * Validate and normalize a BCP 47 language tag (e.g. `zh-tw` -> `zh-TW`,
+ * `zh-cn` -> `zh-CN`, `zh-hant-tw` -> `zh-Hant-TW`). Returns `null` for
+ * empty, malformed, or unsafe values.
+ */
+export function normalizeBcp47LangTag(raw) {
+  if (typeof raw !== 'string') {
+    return null
+  }
+  const trimmed = raw.trim()
+  if (!trimmed || !BCP47_LANG_RE.test(trimmed)) {
+    return null
+  }
+
+  const subtags = trimmed.split('-')
+  return subtags
+    .map((subtag, index) => {
+      if (index === 0) {
+        return subtag.toLowerCase()
+      }
+      if (subtag.length === 4 && /^[A-Z]{4}$/i.test(subtag)) {
+        return subtag[0].toUpperCase() + subtag.slice(1).toLowerCase()
+      }
+      if (subtag.length === 2 && /^[A-Z]{2}$/i.test(subtag)) {
+        return subtag.toUpperCase()
+      }
+      return subtag.toLowerCase()
+    })
+    .join('-')
+}
+
 // Extract text from directive label
 function getLabelText(node) {
   return node?.children
@@ -110,6 +144,51 @@ export function remarkContainerDirectives() {
         }
 
         createGallery(node)
+        return
+      }
+
+      // Language Containers: :::lang[<code>] or :::lang{lang="<code>"}
+      if (type === 'lang') {
+        let rawLang = ''
+        if (labelNode?.data?.directiveLabel) {
+          rawLang = getLabelText(labelNode)
+          node.children.shift()
+        }
+        if (!rawLang && typeof node.attributes?.lang === 'string') {
+          rawLang = node.attributes.lang.trim()
+        }
+
+        const validatedLang = normalizeBcp47LangTag(rawLang)
+        if (!validatedLang) {
+          console.warn(`:::lang directive requires a valid BCP 47 language code (got "${rawLang}")`)
+          return
+        }
+
+        node.data ??= {}
+        node.data.hName = 'div'
+        node.data.hProperties = {
+          lang: validatedLang,
+        }
+      }
+    })
+
+    // Handle inline :lang[text]{lang="<code>"} syntax
+    visit(tree, 'textDirective', (node) => {
+      if (node.name !== 'lang') {
+        return
+      }
+
+      const rawLang = typeof node.attributes?.lang === 'string' ? node.attributes.lang.trim() : ''
+      const validatedLang = normalizeBcp47LangTag(rawLang)
+      if (!validatedLang) {
+        console.warn(`:lang directive requires a valid BCP 47 language code (got "${rawLang}")`)
+        return
+      }
+
+      node.data ??= {}
+      node.data.hName = 'span'
+      node.data.hProperties = {
+        lang: validatedLang,
       }
     })
 
