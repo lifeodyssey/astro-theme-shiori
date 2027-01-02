@@ -29,7 +29,7 @@ interface PostGroup {
 const groups: PostGroup[] = []
 if (isHome) {
   for (const post of posts) {
-    const year = post.data.published.getFullYear()
+    const year = post.data.published.getUTCFullYear()
     const last = groups.at(-1)
     if (last && last.year === year) {
       last.items.push(post)

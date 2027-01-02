@@ -159,6 +159,7 @@ html.dark {
   }
   .lang-trigger { padding-inline: .375rem; }
 }
+.lang-disclosure:not([open]) > .lang-popover { display: none; }
 .lang-popover {
   position: absolute;
   top: calc(100% + .5rem);

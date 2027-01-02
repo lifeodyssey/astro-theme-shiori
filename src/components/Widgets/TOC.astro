@@ -316,7 +316,7 @@ function setupToc() {
       if (mode !== 'rail' && heading) {
         event.preventDefault()
         close()
-        history.replaceState(null, '', `#${targetId}`)
+        history.replaceState(history.state, '', anchor.hash)
         const reduced = document.documentElement.classList.contains('reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches
         heading.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
       }
