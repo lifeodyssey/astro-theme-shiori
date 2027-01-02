@@ -5,6 +5,8 @@ import { parse } from 'node-html-parser'
 import remarkDirective from 'remark-directive'
 import { remarkContainerDirectives } from '../src/plugins/remark-container-directives.mjs'
 import { remarkLeafDirectives } from '../src/plugins/remark-leaf-directives.mjs'
+import { remarkReadingTime } from '../src/plugins/remark-reading-time.mjs'
+import { remarkTextDirectives } from '../src/plugins/remark-text-directives.mjs'
 
 async function renderMarkdown(markdown: string): Promise<string> {
   const processor = await createMarkdownProcessor({
@@ -12,6 +14,7 @@ async function renderMarkdown(markdown: string): Promise<string> {
       remarkDirective,
       remarkContainerDirectives,
       remarkLeafDirectives,
+      remarkTextDirectives,
     ],
   })
   const { code } = await processor.render(markdown)
@@ -248,4 +251,118 @@ test('renders valid container directives (admonitions, fold, gallery, and GitHub
 
   const galleryHtml = await renderMarkdown(':::gallery\n![a](https://example.com/a.png)\n:::')
   assert.ok(parse(galleryHtml).querySelector('div.gallery-container'))
+})
+
+test('restores unhandled textDirective tokens to literal text with zero empty divs', async () => {
+  const cases = [
+    {
+      name: 'timestamps',
+      markdown: '发布于 11:24（台北时间），并于 9:56 补充说明。',
+      expected: '发布于 11:24（台北时间），并于 9:56 补充说明。',
+    },
+    {
+      name: 'ratios and colon-separated words',
+      markdown: 'An input:output ratio of 153:1 reduces token spend.',
+      expected: 'An input:output ratio of 153:1 reduces token spend.',
+    },
+    {
+      name: 'adjacent colons in timecode',
+      markdown: 'Recorded at 10:20:30 UTC.',
+      expected: 'Recorded at 10:20:30 UTC.',
+    },
+    {
+      name: 'DOI identifier',
+      markdown: 'See doi:10.1017/CBO9780511623370 for details.',
+      expected: 'See doi:10.1017/CBO9780511623370 for details.',
+    },
+    {
+      name: 'port number',
+      markdown: 'The local server listens on :5001 by default.',
+      expected: 'The local server listens on :5001 by default.',
+    },
+    {
+      name: 'dict literal in prose',
+      markdown: 'Pass \'l2\':0.001 as the regularization parameter.',
+      expected: 'Pass ‘l2’:0.001 as the regularization parameter.',
+    },
+    {
+      name: 'directive-like syntax with brackets and attributes',
+      markdown: 'Literal :foo[bar]{baz} stays intact.',
+      expected: 'Literal :foo[bar]{baz} stays intact.',
+    },
+  ]
+
+  for (const { name, markdown, expected } of cases) {
+    const html = await renderMarkdown(markdown)
+    const root = parse(html)
+    assert.equal(root.querySelectorAll('div').length, 0, `${name}: must not emit any div (got: ${html})`)
+    const paragraphs = root.querySelectorAll('p')
+    assert.equal(paragraphs.length, 1, `${name}: must not split paragraph (got: ${html})`)
+    assert.equal(paragraphs[0].textContent, expected, `${name}: text content must stay intact`)
+  }
+
+  // Heading colons must remain inside the heading element with zero divs
+  const headingHtml = await renderMarkdown('## Part 1:Overview and 11:24 timeline')
+  const headingRoot = parse(headingHtml)
+  assert.equal(headingRoot.querySelectorAll('div').length, 0, `heading: must not emit any div (got: ${headingHtml})`)
+  assert.equal(headingRoot.querySelector('h2')?.textContent, 'Part 1:Overview and 11:24 timeline')
+})
+
+test('preserves inline formatting and nested textDirectives inside bracketed directives', async () => {
+  const formattedHtml = await renderMarkdown('Check :foo[bar *baz*]{qux} and :outer[*11:24*].')
+  const root = parse(formattedHtml)
+  assert.equal(root.querySelectorAll('div').length, 0, `formatted directive must not emit div (got: ${formattedHtml})`)
+  const ems = root.querySelectorAll('p > em').map(el => el.textContent)
+  assert.deepEqual(ems, ['baz', '11:24'])
+  assert.equal(root.querySelector('p')?.textContent, 'Check :foo[bar baz]{qux} and :outer[11:24].')
+})
+
+test('reconstructs synthetic textDirective AST nodes without position metadata and escapes HTML', async () => {
+  const injectSyntheticDirectives = () => (tree: any) => {
+    tree.children.push({
+      type: 'paragraph',
+      children: [
+        { type: 'text', value: 'Before ' },
+        { type: 'textDirective', name: '5001', attributes: {}, children: [] },
+        { type: 'text', value: ' and ' },
+        {
+          type: 'textDirective',
+          name: 'note',
+          attributes: { flag: '', title: 'a b', raw: '<img onerror=alert(1)>' },
+          children: [{ type: 'strong', children: [{ type: 'text', value: 'bold' }] }],
+        },
+      ],
+    })
+  }
+
+  const processor = await createMarkdownProcessor({
+    remarkPlugins: [
+      injectSyntheticDirectives,
+      remarkTextDirectives,
+    ],
+  })
+  const { code: html } = await processor.render('')
+  const root = parse(html)
+  assert.equal(root.querySelectorAll('div').length, 0, `synthetic directive must not emit div (got: ${html})`)
+  assert.equal(root.querySelector('img'), null, `synthetic directive attributes must be escaped (got: ${html})`)
+  assert.equal(root.querySelector('p > strong')?.textContent, 'bold')
+  assert.equal(
+    root.querySelector('p')?.textContent,
+    'Before :5001 and :note[bold]{flag title="a b" raw="<img onerror=alert(1)>"}',
+  )
+})
+
+test('restores textDirectives before remarkReadingTime word count', async () => {
+  const processor = await createMarkdownProcessor({
+    remarkPlugins: [
+      remarkDirective,
+      remarkContainerDirectives,
+      remarkLeafDirectives,
+      remarkTextDirectives,
+      remarkReadingTime,
+    ],
+  })
+  const rendered = await processor.render('input:output 153:1 11:24', { frontmatter: {} })
+  // Restored text has 6 Latin/numeric tokens: input, output, 153, 1, 11, 24
+  assert.equal(rendered.metadata.frontmatter.words, 6)
 })

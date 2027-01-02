@@ -29,6 +29,7 @@ import { remarkContainerDirectives } from './src/plugins/remark-container-direct
 import { remarkHasMath } from './src/plugins/remark-has-math.mjs'
 import { remarkLeafDirectives } from './src/plugins/remark-leaf-directives.mjs'
 import { remarkReadingTime } from './src/plugins/remark-reading-time.mjs'
+import { remarkTextDirectives } from './src/plugins/remark-text-directives.mjs'
 import { generateFeedImagesVirtualModule } from './src/utils/feed-images'
 import { createImageDimensionsResolver, resolveImageDimensionsConfig } from './src/utils/image-dimensions.mjs'
 import { addXDefaultSitemapLink, shouldIncludeInSitemap } from './src/utils/sitemap'
@@ -597,6 +598,7 @@ export const dynamicCollections = ${JSON.stringify(dynamicFolders)}
                 remarkHasMath,
                 remarkContainerDirectives,
                 remarkLeafDirectives,
+                remarkTextDirectives,
                 remarkReadingTime,
               ],
               rehypePlugins: [
