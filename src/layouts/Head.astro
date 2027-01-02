@@ -2,6 +2,7 @@
 import type { Language } from '@/i18n/config'
 import { ClientRouter } from 'astro:transitions'
 import katexCSS from 'katex/dist/katex.min.css?url'
+import GoogleAnalytics from '@/components/Analytics/GoogleAnalytics.astro'
 import { allLocales, base, defaultLocale, themeConfig } from '@/config'
 import { isCjkLocale, langMap, toHreflang } from '@/i18n/config'
 import { ui } from '@/i18n/ui'
@@ -9,7 +10,6 @@ import extensionCSS from '@/styles/extension.css?url'
 import cjkFontCSS from '@/styles/font-cjk.css?url'
 import lqipCSS from '@/styles/lqip.css?url'
 import markdownCSS from '@/styles/markdown.css?url'
-import { GA_CRAWLER_UA_PATTERN_SOURCE } from '@/utils/ai-search'
 import { withBase } from '@/utils/base'
 import { normalizeOgImageUrl } from '@/utils/og-image'
 import { getPageInfo, is404Page, shouldNoindex } from '@/utils/page'
@@ -82,7 +82,6 @@ const {
   umamiAnalyticsID = '',
   cloudflareAnalyticsToken = '',
 } = themeConfig.seo ?? {}
-const gaCrawlerUaPattern = GA_CRAWLER_UA_PATTERN_SOURCE
 const { google = '', bing = '', yandex = '', baidu = '' } = verification
 const { customGoogleAnalyticsJS = '', customUmamiAnalyticsJS = '' } = themeConfig.preload ?? {}
 
@@ -376,226 +375,39 @@ const jsonLd = serializeJsonLd({
     reduceMotion,
  }}
 >
-(function () {
-  // Check if current theme is dark
-  // Priority: localStorage theme > default theme > system preference
-  function isCurrentDark() {
-    const currentTheme = localStorage.getItem('theme')
-    if (currentTheme) {
-      return currentTheme === 'dark'
-    }
+const m = q => window.matchMedia(q).matches
+const c = (d, k, v) => d.documentElement.classList.toggle(k, v)
+const h = window.__shioriHead = {
+  initTheme(d = document) {
+    const s = localStorage.getItem('theme')
+    const k = s ? s === 'dark' : defaultMode !== 'auto' ? defaultMode === 'dark' : m('(prefers-color-scheme: dark)')
+    c(d, 'dark', k)
+    d.head.querySelector('meta[name="theme-color"]')?.setAttribute('content', k ? darkMode : lightMode)
+  },
+  initMotionPref(d = document) {
+    const r = reduceMotion || m('(prefers-reduced-motion: reduce)') || !('startViewTransition' in d)
+    return (c(d, 'reduce-motion', r), r)
+  },
+  activateAsyncStylesheets(d = document) {
+    for (const l of d.querySelectorAll('link[data-async-stylesheet]'))
+      l.sheet ? (l.media = 'all') : l.addEventListener('load', () => (l.media = 'all'), { once: true })
+  },
+}
+Object.values(h).forEach(f => f())
+</script>
+<script>
+  import { initHeadTransitions } from '@/utils/head-transitions'
 
-    if (defaultMode !== 'auto') {
-      return defaultMode === 'dark'
-    }
-
-    // If defaultMode is auto, follow system preference
-    return window.matchMedia('(prefers-color-scheme: dark)').matches
-  }
-
-  // Initialize theme
-  function initTheme(doc = document) {
-    const isDark = isCurrentDark()
-    doc.documentElement.classList.toggle('dark', isDark)
-
-    // Update meta theme-color tag
-    const metaThemeColor = doc.head.querySelector('meta[name="theme-color"]')
-    if (metaThemeColor) {
-      metaThemeColor.setAttribute('content', isDark ? darkMode : lightMode)
-    }
-  }
-
-  // Check and init motion preference
-  // Condition: theme config || system preference || browser capability
-  function initMotionPref(doc = document) {
-    const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const supportsViewTransitions = 'startViewTransition' in doc
-    const shouldReduceMotion = reduceMotion || prefersReducedMotion || !supportsViewTransitions
-
-    doc.documentElement.classList.toggle('reduce-motion', shouldReduceMotion)
-    return shouldReduceMotion
-  }
-
-  // Activate deferred stylesheets without inline onload event handlers
-  function activateAsyncStylesheets(doc = document) {
-    const links = doc.querySelectorAll('link[rel="stylesheet"][media="print"][data-async-stylesheet]')
-    for (const link of links) {
-      if (link.sheet) {
-        link.media = 'all'
-      }
-      else {
-        link.addEventListener('load', () => {
-          link.media = 'all'
-        }, { once: true })
-      }
-    }
-  }
-
-  const MAX_ANIMATED_POST_BLOCKS = 7
-  const SOFT_NAV_CLEANUP_FALLBACK_MS = 1200
-  let softNavToken = 0
-  let teardownSoftNav = null
-
-  function clearSoftNav(doc = document) {
-    if (teardownSoftNav) {
-      const teardown = teardownSoftNav
-      teardownSoftNav = null
-      teardown()
-    }
-    doc.documentElement.removeAttribute('data-soft-nav')
-  }
-
-  function scheduleSoftNavCleanup(token) {
-    const postContent = document.getElementById('post-content')
-    const animationContainer = postContent?.querySelector(':scope > [data-article-find-content]') ?? postContent
-    const animatedCount = animationContainer ? Math.min(animationContainer.children.length, MAX_ANIMATED_POST_BLOCKS) : 0
-
-    if (animatedCount === 0) {
-      if (token === softNavToken) {
-        clearSoftNav(document)
-      }
-      return
-    }
-
-    const lastAnimatedChild = animationContainer.children[animatedCount - 1]
-    const onAnimationDone = (event) => {
-      if (event.target !== lastAnimatedChild || event.animationName !== 'fadeInUp') {
-        return
-      }
-      if (token === softNavToken) {
-        clearSoftNav(document)
-      }
-    }
-
-    const fallbackTimer = window.setTimeout(() => {
-      if (token === softNavToken) {
-        clearSoftNav(document)
-      }
-    }, SOFT_NAV_CLEANUP_FALLBACK_MS)
-
-    lastAnimatedChild.addEventListener('animationend', onAnimationDone)
-    lastAnimatedChild.addEventListener('animationcancel', onAnimationDone)
-
-    teardownSoftNav = () => {
-      window.clearTimeout(fallbackTimer)
-      lastAnimatedChild.removeEventListener('animationend', onAnimationDone)
-      lastAnimatedChild.removeEventListener('animationcancel', onAnimationDone)
-    }
-  }
-
-  if (!window.__shioriHeadTransitionListeners) {
-    window.__shioriHeadTransitionListeners = true
-
-    document.addEventListener('astro:before-preparation', (event) => {
-      const prepToken = ++softNavToken
-      clearSoftNav(document)
-      event.signal?.addEventListener('abort', () => {
-        if (prepToken === softNavToken) {
-          clearSoftNav(document)
-        }
-      }, { once: true })
-    })
-
-    // Update theme and motion preference before page transition to prevent flashing
-    document.addEventListener('astro:before-swap', (event) => {
-      const { newDocument, viewTransition } = event
-      const swapToken = ++softNavToken
-      clearSoftNav(document)
-
-      initTheme(newDocument)
-      const shouldReduceMotion = initMotionPref(newDocument)
-      const isThemeChanging = document.documentElement.hasAttribute('data-theme-changing')
-        || newDocument.documentElement.hasAttribute('data-theme-changing')
-
-      if (!shouldReduceMotion && !isThemeChanging) {
-        newDocument.documentElement.setAttribute('data-soft-nav', '')
-      }
-      else {
-        newDocument.documentElement.removeAttribute('data-soft-nav')
-      }
-
-      if (viewTransition?.ready) {
-        viewTransition.ready.catch(() => {
-          if (swapToken === softNavToken) {
-            clearSoftNav(document)
-          }
-        })
-      }
-    })
-
-    // Activate deferred stylesheets and schedule soft-nav cleanup after client-side swap
-    document.addEventListener('astro:after-swap', () => {
-      activateAsyncStylesheets()
-      if (document.documentElement.hasAttribute('data-soft-nav')) {
-        scheduleSoftNavCleanup(softNavToken)
-      }
-    })
-  }
-
-  // Initialize theme, motion preference, and deferred stylesheets on first load (cold loads never set data-soft-nav)
-  initTheme()
-  initMotionPref()
-  activateAsyncStylesheets()
-})()
+  initHeadTransitions()
 </script>
 
 <!-- Google Analytics -->
 {googleAnalyticsID && (
-  <>
-    <script
-      is:inline
-      async
-      src={customGoogleAnalyticsJS || `https://www.googletagmanager.com/gtag/js?id=${googleAnalyticsID}`}
-    />
-    <script
-      is:inline
-      define:vars={{
-        googleAnalyticsID,
-        customGoogleAnalyticsJS,
-        filterGaCrawler,
-        gaCrawlerUaPattern,
-      }}
-    >
-      const userAgent = typeof navigator !== 'undefined' && typeof navigator.userAgent === 'string'
-        ? navigator.userAgent
-        : ''
-      const isFilteredGaCrawler = filterGaCrawler
-        && userAgent !== ''
-        && new RegExp(gaCrawlerUaPattern, 'i').test(userAgent)
-
-      if (!isFilteredGaCrawler) {
-        window.dataLayer = window.dataLayer || []
-        window.gtag = window.gtag || function () {
-          // eslint-disable-next-line prefer-rest-params
-          window.dataLayer.push(arguments)
-        }
-
-        if (!window.__shioriGaInitialized) {
-          window.__shioriGaInitialized = true
-          window.gtag('js', new Date())
-
-          const gaConfig = customGoogleAnalyticsJS
-            ? {
-                send_page_view: false,
-                transport_url: new URL(customGoogleAnalyticsJS).origin,
-              }
-            : {
-                send_page_view: false,
-              }
-
-          window.gtag('config', googleAnalyticsID, gaConfig)
-
-          document.addEventListener('astro:page-load', () => {
-            window.gtag('event', 'page_view', {
-              page_location: window.location.href,
-              page_path: window.location.pathname + window.location.search,
-              page_title: document.title,
-            })
-          })
-        }
-      }
-    </script>
-  </>
+  <GoogleAnalytics
+    googleAnalyticsID={googleAnalyticsID}
+    customGoogleAnalyticsJS={customGoogleAnalyticsJS}
+    filterGaCrawler={filterGaCrawler}
+  />
 )}
 
 <!-- Umami Analytics -->

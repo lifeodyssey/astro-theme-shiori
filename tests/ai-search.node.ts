@@ -595,11 +595,23 @@ test('build with mcpInLlmsTxt, askAi.enabled, and filterGaCrawler preserves CSP 
     'reader-facing AskAi UI must not contain MCP jargon',
   )
 
-  // Execute existing inline GA4 script in node:vm under crawler UA vs real browser UA
-  const gaInit = doc
-    .querySelectorAll('head script:not([src])')
-    .find(s => s.textContent.includes('dataLayer') && s.textContent.includes('gtag'))
-  assert.ok(gaInit, 'must keep inline GA4 script in <head>')
+  // Execute externalized GA4 module in node:vm under crawler UA vs real browser UA
+  const gaExternal = doc.querySelector('head script[data-ga-id="G-FILTER1234"]')
+  assert.ok(gaExternal, 'must render external GA4 script tag with data-ga-id')
+  assert.equal(gaExternal.getAttribute('data-ga-filter-crawler'), 'true', 'must set data-ga-filter-crawler when filterGaCrawler is true')
+
+  let gaBundleCode = ''
+  for (const scriptTag of doc.querySelectorAll('script[type="module"][src^="/_astro/"]')) {
+    const src = scriptTag.getAttribute('src')
+    if (!src)
+      continue
+    const code = await readFile(join(enabled.outDir, src.replace(/^\//, '')), 'utf8')
+    if (code.includes('dataLayer') && code.includes('gtag')) {
+      gaBundleCode = code
+      break
+    }
+  }
+  assert.ok(gaBundleCode, 'must emit external /_astro/*.js GA4 initialization module')
 
   const runGaWithUa = (userAgent: string) => {
     const listeners: Record<string, Array<() => void>> = {}
@@ -609,6 +621,18 @@ test('build with mcpInLlmsTxt, askAi.enabled, and filterGaCrawler preserves CSP 
       location: { href: 'https://zhenjia.dev/', pathname: '/', search: '' },
       document: {
         title: 'Home',
+        querySelector(selector: string) {
+          if (selector === 'script[data-ga-id]') {
+            return {
+              dataset: {
+                gaId: gaExternal.getAttribute('data-ga-id') ?? '',
+                gaCustomJs: gaExternal.getAttribute('data-ga-custom-js') ?? '',
+                gaFilterCrawler: gaExternal.getAttribute('data-ga-filter-crawler') ?? '',
+              },
+            }
+          }
+          return null
+        },
         addEventListener(event: string, listener: () => void) {
           listeners[event] ??= []
           listeners[event].push(listener)
@@ -616,7 +640,7 @@ test('build with mcpInLlmsTxt, askAi.enabled, and filterGaCrawler preserves CSP 
       },
     }
     mockWindow.window = mockWindow
-    vm.runInContext(gaInit.textContent, vm.createContext(mockWindow))
+    vm.runInContext(gaBundleCode, vm.createContext(mockWindow))
     for (const fn of listeners['astro:page-load'] ?? []) {
       fn()
     }
