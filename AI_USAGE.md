@@ -254,6 +254,18 @@ static host to send `Access-Control-Allow-Origin: https://giscus.app` for
 
 **Pin a post:** `pin: 1` (or higher) in its frontmatter.
 
+**Mark foreign-language passages (WCAG 2.2 SC 3.1.2):** wrap block quotes or multi-line passages in a `:::lang[<code>]` (or `:::lang{lang="<code>"}`) container directive — which also works inside blockquotes — and inline phrases in `:lang[phrase]{lang="<code>"}`:
+
+```markdown
+:::lang[ja]
+> 「子供の頃、天井の模様がおばけに見えたりしなかった？」
+:::
+
+We visited :lang[京都]{lang="ja"} last spring.
+```
+
+Language codes are validated against BCP 47 syntax (e.g. `en`, `ja`, `zh`, `zh-CN`, `zh-TW`) and normalized (such as `zh-tw` → `zh-TW`). Invalid or empty codes emit a build warning without outputting raw HTML or extra attributes.
+
 ---
 
 ## 6. HARD RULES for AI code generation

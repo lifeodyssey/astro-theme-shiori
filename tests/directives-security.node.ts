@@ -249,3 +249,97 @@ test('renders valid container directives (admonitions, fold, gallery, and GitHub
   const galleryHtml = await renderMarkdown(':::gallery\n![a](https://example.com/a.png)\n:::')
   assert.ok(parse(galleryHtml).querySelector('div.gallery-container'))
 })
+
+test('renders valid :::lang container and :lang inline directives with normalized BCP 47 lang attributes', async () => {
+  // Label syntax :::lang[ja]
+  const jaBlockHtml = await renderMarkdown(':::lang[ja]\nこんにちは *世界*\n:::')
+  const jaDiv = parse(jaBlockHtml).querySelector('div[lang="ja"]')
+  assert.ok(jaDiv, `expected <div lang="ja"> (got: ${jaBlockHtml})`)
+  assert.equal(jaDiv.querySelector('em')?.textContent, '世界')
+
+  // Attribute syntax :::lang{lang="en"}
+  const enAttrHtml = await renderMarkdown(':::lang{lang="en"}\nHello **world**.\n:::')
+  const enDiv = parse(enAttrHtml).querySelector('div[lang="en"]')
+  assert.ok(enDiv, `expected <div lang="en"> (got: ${enAttrHtml})`)
+  assert.equal(enDiv.querySelector('strong')?.textContent, 'world')
+
+  // Theme locale normalization (zh-tw -> zh-TW, zh-cn -> zh-CN, zh-hant-tw -> zh-Hant-TW)
+  const zhTwHtml = await renderMarkdown(':::lang[zh-tw]\n繁體中文\n:::')
+  assert.ok(parse(zhTwHtml).querySelector('div[lang="zh-TW"]'))
+
+  const zhCnHtml = await renderMarkdown(':::lang[zh-cn]\n简体中文\n:::')
+  assert.ok(parse(zhCnHtml).querySelector('div[lang="zh-CN"]'))
+
+  const zhHantHtml = await renderMarkdown(':::lang[zh-hant-tw]\n台灣繁體\n:::')
+  assert.ok(parse(zhHantHtml).querySelector('div[lang="zh-Hant-TW"]'))
+
+  // Nested inside a blockquote
+  const blockquoteHtml = await renderMarkdown([
+    '> :::lang[ja]',
+    '> 「子供の頃、天井の模様がおばけに見えたりしなかった？」',
+    '>',
+    '> 「だけど成長するにつれて、ただの模様にしかみえなくなって」',
+    '> :::',
+  ].join('\n'))
+  const nestedDiv = parse(blockquoteHtml).querySelector('blockquote > div[lang="ja"]')
+  assert.ok(nestedDiv, `expected blockquote > div[lang="ja"] (got: ${blockquoteHtml})`)
+  assert.equal(nestedDiv.querySelectorAll('p').length, 2)
+
+  // Inline :lang[text]{lang="ja"} with nested inline Markdown
+  const inlineHtml = await renderMarkdown('Visited :lang[*京都*]{lang="ja"} and :lang[Taipei]{lang="zh-tw"} today.')
+  const inlineRoot = parse(inlineHtml)
+  const jaSpan = inlineRoot.querySelector('span[lang="ja"]')
+  assert.ok(jaSpan, `expected <span lang="ja"> (got: ${inlineHtml})`)
+  assert.equal(jaSpan.querySelector('em')?.textContent, '京都')
+  const zhTwSpan = inlineRoot.querySelector('span[lang="zh-TW"]')
+  assert.ok(zhTwSpan, `expected <span lang="zh-TW"> (got: ${inlineHtml})`)
+  assert.equal(zhTwSpan.textContent, 'Taipei')
+})
+
+test('rejects invalid BCP 47 tags, prototype keys, and attribute-breakout payloads on :::lang and :lang directives', async () => {
+  const cases = [
+    { name: 'empty container label', markdown: ':::lang[]\nBody\n:::' },
+    { name: 'missing container lang', markdown: ':::lang\nBody\n:::' },
+    { name: 'invalid BCP 47 tag', markdown: ':::lang[english-invalid-tag!]\nBody\n:::' },
+    { name: 'prototype key toString', markdown: ':::lang[toString]\nBody\n:::' },
+    { name: 'prototype key constructor', markdown: ':::lang[constructor]\nBody\n:::' },
+    { name: 'prototype key __proto__', markdown: ':::lang[__proto__]\nBody\n:::' },
+    { name: 'container label attribute breakout', markdown: ':::lang[ja&quot; data-canary=&quot;1]\nBody\n:::' },
+    { name: 'container attr attribute breakout', markdown: ':::lang{lang="ja&quot; data-canary=&quot;1"}\nBody\n:::' },
+    { name: 'container label HTML injection', markdown: ':::lang[&lt;span data-canary=&quot;1&quot;&gt;ja&lt;/span&gt;]\nBody\n:::' },
+    { name: 'inline missing lang', markdown: 'Hello :lang[world] today.' },
+    { name: 'inline empty lang', markdown: 'Hello :lang[world]{lang=""} today.' },
+    { name: 'inline invalid lang', markdown: 'Hello :lang[world]{lang="123-bad"} today.' },
+    { name: 'inline prototype key', markdown: 'Hello :lang[world]{lang="hasOwnProperty"} today.' },
+    { name: 'inline attribute breakout', markdown: 'Hello :lang[world]{lang="ja&quot; data-canary=&quot;1"} today.' },
+  ]
+
+  for (const { name, markdown } of cases) {
+    const html = await renderMarkdown(markdown)
+    const root = parse(html)
+    assert.equal(root.querySelector('[lang]'), null, `${name}: must not emit lang attribute (got: ${html})`)
+    assert.equal(root.querySelector('[data-canary]'), null, `${name}: must not emit data-canary attribute (got: ${html})`)
+    assert.equal(root.querySelector('span[data-canary]'), null, `${name}: must not inject raw tags (got: ${html})`)
+  }
+
+  // Extra untrusted attributes on valid lang directives must be ignored
+  const extraAttrBlock = await renderMarkdown(':::lang{lang="ja" data-canary="1" onclick="alert(1)"}\n本文\n:::')
+  const extraBlockRoot = parse(extraAttrBlock)
+  const validDiv = extraBlockRoot.querySelector('div[lang="ja"]')
+  assert.ok(validDiv)
+  assert.equal(validDiv.getAttribute('data-canary'), undefined)
+  assert.equal(validDiv.getAttribute('onclick'), undefined)
+
+  const extraAttrInline = await renderMarkdown('Read :lang[本文]{lang="ja" data-canary="1" onclick="alert(1)"} now.')
+  const extraInlineRoot = parse(extraAttrInline)
+  const validSpan = extraInlineRoot.querySelector('span[lang="ja"]')
+  assert.ok(validSpan)
+  assert.equal(validSpan.getAttribute('data-canary'), undefined)
+  assert.equal(validSpan.getAttribute('onclick'), undefined)
+
+  // Prototype property names on inline text directives must be ignored
+  for (const key of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+    const textHtml = await renderMarkdown(`Text :${key}[body]{lang="ja"} end.`)
+    assert.equal(parse(textHtml).querySelector('[lang]'), null, `inline :${key} must not emit lang attribute`)
+  }
+})

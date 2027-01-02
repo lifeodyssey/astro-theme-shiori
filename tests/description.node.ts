@@ -335,3 +335,28 @@ test('dev-reload: modifying entry.body, entry.data.description, or entry.data.la
   const enOg = getPostDescription(post, 'og')
   assert.ok(zhOg.length < enOg.length, 'changing entry.data.lang from zh to en must recompute with non-CJK length limit')
 })
+
+test('getEntryDescription strips :::lang container lines (including inside blockquotes) and unwraps inline :lang directives', () => {
+  const body = [
+    ':::lang[ja]',
+    'これは日本語の引用です。',
+    ':::',
+    '',
+    '> :::lang[en]',
+    '> Quoted English passage inside a blockquote.',
+    '> :::',
+    '',
+    'Inline phrase :lang[hello *world*]{lang="en"} stays readable.',
+  ].join('\n')
+
+  for (const scene of ['list', 'meta', 'og', 'feed'] as const) {
+    const excerpt = getEntryDescription({ data: { lang: 'en' }, body }, scene)
+    assert.ok(!excerpt.includes(':::lang'), `${scene}: must not leak :::lang`)
+    assert.ok(!excerpt.includes(':::'), `${scene}: must not leak :::`)
+    assert.ok(!excerpt.includes(':lang['), `${scene}: must not leak :lang[`)
+    assert.ok(!excerpt.includes('{lang='), `${scene}: must not leak {lang=`)
+    assert.ok(excerpt.includes('これは日本語の引用です。'), `${scene}: must preserve block text`)
+    assert.ok(excerpt.includes('Quoted English passage inside a blockquote.'), `${scene}: must preserve blockquoted text`)
+    assert.ok(excerpt.includes('Inline phrase hello world stays readable.'), `${scene}: must unwrap inline text`)
+  }
+})

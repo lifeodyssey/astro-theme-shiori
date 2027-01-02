@@ -84,7 +84,8 @@ const MORE_MARKER_RE = /<!--\s*more\s*-->/i
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g
 const CODE_BLOCK_RE = /```[\s\S]*?```/g
 const MARKDOWN_HEADING_RE = /^\s*#{1,6}\s+\S.*$/gm
-const DIRECTIVE_CONTAINER_RE = /^\s*::.*$/gm
+const DIRECTIVE_CONTAINER_RE = /^\s*(?:>\s*)*::.*$/gm
+const INLINE_LANG_DIRECTIVE_RE = /:lang\[([^\]]*)\](?:\{[^}]*\})?/g
 const GITHUB_ADMONITION_RE = /^\s*>\s*\[!.*\]$/gm
 const REF_LINK_DEF_RE = /^\s*\[[^\]]+\]:\s*\S.*$/gm
 const MULTIPLE_NEWLINES_RE = /\n{2,}/g
@@ -321,6 +322,7 @@ function cleanMarkdownContent(content: string): string {
     .replace(CODE_BLOCK_RE, '') // Remove code blocks
     .replace(MARKDOWN_HEADING_RE, '') // Remove Markdown headings
     .replace(DIRECTIVE_CONTAINER_RE, '') // Remove directive containers
+    .replace(INLINE_LANG_DIRECTIVE_RE, '$1') // Unwrap inline :lang[text]{...} directives
     .replace(GITHUB_ADMONITION_RE, '') // Remove GitHub admonition markers
     .replace(REF_LINK_DEF_RE, '') // Remove reference link definitions
     .replace(LEFTOVER_MD_IMAGE_RE, '') // Remove inline Markdown images
