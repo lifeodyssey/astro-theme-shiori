@@ -76,7 +76,7 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
   }}
 >
   <article class="heti" data-pagefind-body>
-    <div class="relative">
+    <div class="article-head">
       <BackButton />
       <h1 class="post-title">
         <span
@@ -86,18 +86,19 @@ const wordCount = typeof remarkPluginFrontmatter.words === 'number' && remarkPlu
           {note.data.title}
         </span>
       </h1>
-    </div>
-
-    <div
-      class="mb-8 block text-3.5 c-secondary/80 font-time lg:(mb-12 text-3.75)"
-      transition:name={`note-time-${slug}${currentLang ? `-${currentLang}` : ''}`}
-      data-disable-theme-toggle-transition
-    >
-      <PostDate
-        date={note.data.published}
-        updatedDate={note.data.updated}
-        minutes={remarkPluginFrontmatter.minutes}
-      />
+      <div class="article-meta-bar">
+        <div
+          class="block text-3.5 c-secondary/80 font-time lg:text-3.75"
+          transition:name={`note-time-${slug}${currentLang ? `-${currentLang}` : ''}`}
+          data-disable-theme-toggle-transition
+        >
+          <PostDate
+            date={note.data.published}
+            updatedDate={note.data.updated}
+            minutes={remarkPluginFrontmatter.minutes}
+          />
+        </div>
+      </div>
     </div>
 
     {note.data.toc && <TOC headings={headings} />}

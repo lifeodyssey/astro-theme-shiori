@@ -82,7 +82,7 @@ const skipToContentLabel = currentUI.ariaSkipToContent
       {skipToContentLabel}
     </a>
     <div
-      class="site-rail uno-mobile-rail shell-lg:uno-desktop-rail"
+      class="site-rail"
       data-pagefind-ignore
     >
       <Header />
@@ -108,111 +108,6 @@ const skipToContentLabel = currentUI.ariaSkipToContent
 
       initListViewTransitions()
       initReadingHistory()
-
-      function initDesktopFooterHeightSync() {
-        const win = window as Window & { __shioriFooterSyncInitialized?: boolean }
-        if (win.__shioriFooterSyncInitialized) {
-          return
-        }
-        win.__shioriFooterSyncInitialized = true
-
-        const desktopQuery = window.matchMedia('(min-width: 64em)')
-        const SHELL_SCROLLBAR_ALLOWANCE_PX = 20
-        let footerObserver: ResizeObserver | null = null
-        let rootObserver: ResizeObserver | null = null
-        let lastDesktopActive: boolean | null = null
-
-        const isDesktopShellActive = () => {
-          if (!desktopQuery.matches) {
-            return false
-          }
-          const rootFontSize = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-          const containerWidth = document.documentElement.getBoundingClientRect().width
-          return containerWidth >= 64 * rootFontSize - SHELL_SCROLLBAR_ALLOWANCE_PX
-        }
-
-        const disconnectFooterObserver = () => {
-          footerObserver?.disconnect()
-          footerObserver = null
-        }
-
-        const disconnectAllObservers = () => {
-          disconnectFooterObserver()
-          rootObserver?.disconnect()
-          rootObserver = null
-          lastDesktopActive = null
-        }
-
-        const clearFooterHeight = () => {
-          document.documentElement.style.removeProperty('--footer-height')
-        }
-
-        const updateFooterHeight = (footer: Element) => {
-          if (!isDesktopShellActive()) {
-            clearFooterHeight()
-            return
-          }
-
-          const height = footer.getBoundingClientRect().height
-          if (height > 0) {
-            document.documentElement.style.setProperty('--footer-height', `${height}px`)
-          }
-        }
-
-        const syncDesktopFooterHeight = () => {
-          disconnectFooterObserver()
-
-          const active = isDesktopShellActive()
-          lastDesktopActive = active
-          if (!active) {
-            clearFooterHeight()
-            return
-          }
-
-          const footer = document.querySelector('body > footer')
-          if (!footer) {
-            clearFooterHeight()
-            return
-          }
-
-          updateFooterHeight(footer)
-
-          if (typeof ResizeObserver !== 'undefined') {
-            footerObserver = new ResizeObserver(() => {
-              updateFooterHeight(footer)
-            })
-            footerObserver.observe(footer)
-          }
-
-          document.fonts?.ready.then(() => {
-            if (footer.isConnected && isDesktopShellActive()) {
-              updateFooterHeight(footer)
-            }
-          })
-        }
-
-        const setupObservers = () => {
-          disconnectAllObservers()
-          syncDesktopFooterHeight()
-
-          if (typeof ResizeObserver !== 'undefined') {
-            rootObserver = new ResizeObserver(() => {
-              const active = isDesktopShellActive()
-              if (active !== lastDesktopActive) {
-                syncDesktopFooterHeight()
-              }
-            })
-            rootObserver.observe(document.documentElement)
-          }
-        }
-
-        setupObservers()
-        document.addEventListener('astro:page-load', setupObservers)
-        document.addEventListener('astro:before-swap', disconnectAllObservers)
-        desktopQuery.addEventListener('change', syncDesktopFooterHeight)
-      }
-
-      initDesktopFooterHeightSync()
     </script>
   </body>
 </html>

@@ -60,8 +60,7 @@ const baseUrl = getLocalizedPath('/', currentLang)
   postTitle={page.currentPage > 1 ? `${currentUI.posts ?? 'Posts'} - ${page.currentPage}` : undefined}
   supportedLangs={supportedLangs}
 >
-  <section class="mb-7.5">
-    <div class="uno-decorative-line" />
+  <section class="home-section mb-7.5">
     <PostList posts={page.data} lang={currentLang} />
     <Pagination
       currentPage={page.currentPage}

@@ -1,7 +1,7 @@
 {
   "name": "astro-theme-shiori",
   "type": "module",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "packageManager": "pnpm@10.26.0",
   "description": "Shiori (栞) — a trilingual (zh/en/ja) editorial Astro blog theme, usable as a standalone template or an installable npm package for content-only repos. Originally forked from astro-theme-retypeset; adds npm packaging, folder-based collections, CanvasKit OG cards, Hexo migration, and agent-facing docs (AI_USAGE.md, a Claude Skill, and build-time llms.txt).",
   "repository": "https://github.com/lifeodyssey/astro-theme-shiori",

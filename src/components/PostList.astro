@@ -18,85 +18,189 @@ export interface Props {
 const { posts, lang, pinned = false, headingLevel = 'h2' } = Astro.props
 const HeadingTag = headingLevel
 const isHome = isHomePage(Astro.url.pathname)
+
+// Layout B per-year ledger on homepage; flat list on taxonomy/section pages.
+// Keeps a single shared PostDate template block for view-transition parity.
+interface PostGroup {
+  year: number | null
+  items: Post[]
+}
+
+const groups: PostGroup[] = []
+if (isHome) {
+  for (const post of posts) {
+    const year = post.data.published.getUTCFullYear()
+    const last = groups.at(-1)
+    if (last && last.year === year) {
+      last.items.push(post)
+    }
+    else {
+      groups.push({ year, items: [post] })
+    }
+  }
+}
+else {
+  groups.push({ year: null, items: posts })
+}
 ---
 
-<ul class:list={[isHome && 'home-reading-list']} data-reading-list={isHome ? 'home' : undefined}>
-  {posts.map((post) => {
-    const slug = getPostSlug(post)
-    const excerpt = isHome ? getPostDescription(post, 'list') : ''
+<div class:list={[isHome && 'home-ledger']} data-reading-list={isHome ? 'home' : undefined}>
+  {groups.map(group => (
+    <div class:list={[isHome && 'home-ledger-group']}>
+      {isHome && group.year !== null && (
+        <div class="home-year-label font-time tabular-nums">{group.year}</div>
+      )}
+      <ul class:list={[isHome && 'home-reading-list']}>
+        {group.items.map((post) => {
+          const slug = getPostSlug(post)
+          const excerpt = isHome ? getPostDescription(post, 'list') : ''
 
-    return (
-      <li
-        data-vt-item
-        class:list={[
-          isHome
-            ? 'mb-5.5 border-b border-secondary/10 pb-5.5 last:mb-0 last:border-b-0 last:pb-0 lg:(mb-7 pb-7)'
-            : 'mb-5.5',
-        ]}
-      >
-        {/* post title — overflow-wrap:anywhere + word-break:break-word
-            so long mixed-script titles (e.g. CJK + English "Prompt Cache")
-            wrap inside the mobile content column instead of overflowing
-            the right edge at 320-375px. */}
-        <HeadingTag class="[overflow-wrap:anywhere] [word-break:break-word] inline c-primary font-semibold transition-opacity hover:op-75">
-          <a
-            class:list={[
-              'cjk:tracking-wide [overflow-wrap:anywhere] [word-break:break-word]',
-              isHome ? 'text-4.25 leading-snug lg:text-4.75' : 'text-4 leading-snug',
-            ]}
-            href={getPostPath(slug, lang)}
-            data-reading-item={isHome ? '' : undefined}
-            data-vt-name={`post-${slug}${lang ? `-${lang}` : ''}`}
-            data-disable-theme-toggle-transition
-          >
-            {post.data.title}
-          </a>
-          {/* pinned icon */}
-          {pinned && (
-            <PinIcon
-              aria-hidden="true"
-              class="ml-0.25em inline-block aspect-square w-0.98em translate-y--0.1em lg:(w-1.05em translate-y--0.15em)"
-              fill="currentColor"
-            />
-          )}
-        </HeadingTag>
+          return (
+            <li
+              data-vt-item
+              class:list={[
+                isHome
+                  ? 'home-row'
+                  : 'mb-5.5',
+              ]}
+            >
+              <div class:list={[isHome && 'home-row-top']}>
+                {/* post title — overflow-wrap:anywhere + word-break:break-word
+                    so long mixed-script titles wrap inside narrow mobile columns. */}
+                <HeadingTag class="[overflow-wrap:anywhere] [word-break:break-word] inline c-primary font-semibold transition-opacity hover:op-75">
+                  <a
+                    class:list={[
+                      'cjk:tracking-wide [overflow-wrap:anywhere] [word-break:break-word]',
+                      isHome ? 'home-row-title-link' : 'text-4 leading-snug',
+                    ]}
+                    href={getPostPath(slug, lang)}
+                    data-reading-item={isHome ? '' : undefined}
+                    data-vt-name={`post-${slug}${lang ? `-${lang}` : ''}`}
+                    data-disable-theme-toggle-transition
+                  >
+                    {post.data.title}
+                  </a>
+                  {pinned && (
+                    <PinIcon
+                      aria-hidden="true"
+                      class="ml-0.25em inline-block aspect-square w-0.98em translate-y--0.1em lg:(w-1.05em translate-y--0.15em)"
+                      fill="currentColor"
+                    />
+                  )}
+                </HeadingTag>
 
-        {/* mobile post time */}
-        <div
-          class="post-list-date mt-1 text-3.3 c-muted font-time"
-          data-vt-name={`time-${slug}${lang ? `-${lang}` : ''}`}
-          data-disable-theme-toggle-transition
-        >
-          <PostDate
-            date={post.data.published}
-            minutes={post.remarkPluginFrontmatter.minutes}
-          />
-        </div>
+                <div
+                  class:list={[
+                    'post-list-date text-3.3 c-muted font-time',
+                    isHome ? 'home-row-date' : 'mt-1',
+                  ]}
+                  data-vt-name={`time-${slug}${lang ? `-${lang}` : ''}`}
+                  data-disable-theme-toggle-transition
+                >
+                  <PostDate
+                    date={post.data.published}
+                    minutes={post.remarkPluginFrontmatter.minutes}
+                  />
+                </div>
+              </div>
 
-        {/* normalized, clamped post excerpt */}
-        {isHome && excerpt && (
-          <p class="post-list-excerpt mt-2 cjk:tracking-wide">
-            {excerpt}
-          </p>
-        )}
-      </li>
-    )
-  })}
-</ul>
+              {isHome && excerpt && (
+                <p class="post-list-excerpt mt-2 cjk:tracking-wide">
+                  {excerpt}
+                </p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  ))}
+</div>
 
 <style>
-  .home-reading-list { margin: 0; padding: 0; list-style: none; }
-  .home-reading-list > li { margin-bottom: 2rem; padding-bottom: 2rem; }
+  .home-ledger {
+    display: flex;
+    flex-direction: column;
+    gap: 1.75rem;
+  }
+  .home-ledger-group {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .875rem;
+    align-items: start;
+  }
+  .home-year-label {
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.4;
+    letter-spacing: .04em;
+    color: var(--book-sub);
+  }
+  .home-reading-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    min-width: 0;
+  }
+  .home-row {
+    padding: 1.25rem 0;
+    border-bottom: 1px solid var(--book-line);
+  }
+  .home-row:first-child { padding-top: 0; }
+  .home-row-top {
+    display: flex;
+    flex-direction: column;
+    gap: .375rem;
+  }
   .home-reading-list :is(h2,h3,h4) { display: block; margin: 0; }
-  .home-reading-list :is(h2,h3,h4) a { font-size: 1.5rem; line-height: 1.48; font-weight: 600; }
-  .home-reading-list:lang(en) :is(h2,h3,h4) a { font-size: 1.625rem; line-height: 1.3; }
-  .post-list-date { margin-top: .5rem; color: var(--book-sub); }
-  .post-list-excerpt { font-size: 1.0625rem; line-height: 1.85; color: var(--book-copy); margin-top: .75rem; }
-  .post-list-excerpt:lang(en) { font-size: 1.1875rem; line-height: 1.6; }
+  .home-row-title-link {
+    font-size: 1.3125rem;
+    line-height: 1.46;
+    font-weight: 600;
+  }
+  .home-reading-list:lang(en) .home-row-title-link {
+    font-size: 1.4375rem;
+    line-height: 1.32;
+  }
+  .post-list-date {
+    color: var(--book-sub);
+    font-variant-numeric: tabular-nums;
+  }
+  .home-row-date {
+    margin-top: 0;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .post-list-excerpt {
+    font-size: .96875rem;
+    line-height: 1.78;
+    color: var(--book-sub);
+    margin-top: .5rem;
+  }
+  .post-list-excerpt:lang(en) { font-size: 1.0625rem; line-height: 1.6; }
+
+  @media (min-width: 38.8125em) {
+    .home-row-top {
+      flex-direction: row;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1.25rem;
+    }
+  }
+  @media (min-width: 64em) {
+    @container page-shell (min-width: calc(64rem - 20px)) {
+      .home-ledger { gap: 2rem; }
+      .home-ledger-group {
+        grid-template-columns: 6.5rem minmax(0, 46.25rem);
+        column-gap: clamp(2rem, 4vw, 3.5rem);
+      }
+      .home-year-label { padding-top: .375rem; }
+    }
+  }
   @media (max-width: 38.75em) {
-    .home-reading-list :is(h2,h3,h4) a { font-size: clamp(1.15rem, 5.1vw, 1.5rem); }
-    .home-reading-list:lang(en) :is(h2,h3,h4) a { font-size: clamp(1.25rem, 5.81vw, 1.625rem); }
-    .post-list-excerpt { font-size: 1rem; }
-    .post-list-excerpt:lang(en) { font-size: 1.125rem; }
+    .home-row-title-link { font-size: clamp(1.125rem, 4.8vw, 1.3125rem); }
+    .home-reading-list:lang(en) .home-row-title-link { font-size: clamp(1.2rem, 5.4vw, 1.4375rem); }
+    .post-list-excerpt { font-size: .9375rem; }
+    .post-list-excerpt:lang(en) { font-size: 1rem; }
   }
 </style>
