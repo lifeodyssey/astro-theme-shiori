@@ -21,13 +21,17 @@ const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)))
 function inspectPageWidgets(html: ReturnType<typeof parse>) {
   const scripts = html.querySelectorAll('script')
   const hasCodeCopy = html.querySelector('#code-copy-status') !== null
+    || scripts.some(s => /CodeCopyButton/.test(s.getAttribute('src') ?? ''))
     || scripts.some(s => !s.getAttribute('src') && s.rawText.includes('code-copy-status'))
-  const hasGithubCard = scripts.some(s => !s.getAttribute('src') && s.rawText.includes('gc-container'))
+  const hasGithubCard = scripts.some(s => /GithubCard/.test(s.getAttribute('src') ?? ''))
+    || scripts.some(s => !s.getAttribute('src') && s.rawText.includes('gc-container'))
   const hasMediaEmbed = scripts.some(s => /MediaEmbed/.test(s.getAttribute('src') ?? ''))
   const hasImageZoom = html.querySelector('#image-zoom-dialog') !== null
+    || scripts.some(s => /ImageZoom/.test(s.getAttribute('src') ?? ''))
     || scripts.some(s => !s.getAttribute('src') && s.rawText.includes('image-zoom-dialog'))
   const hasSearchModal = html.querySelector('#search-modal') !== null
-  const hasSoundEffect = scripts.some(s => !s.getAttribute('src') && s.rawText.includes('#language-switcher'))
+  const hasSoundEffect = scripts.some(s => /SoundEffect/.test(s.getAttribute('src') ?? ''))
+    || scripts.some(s => !s.getAttribute('src') && s.rawText.includes('#language-switcher'))
 
   return {
     hasCodeCopy,
