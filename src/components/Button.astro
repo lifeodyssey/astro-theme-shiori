@@ -4,7 +4,7 @@ import SearchIcon from '@/assets/icons/search-icon.svg'
 import ThemeToggle from '@/components/ThemeToggle.astro'
 import { allLocales, moreLocales } from '@/config'
 import { getLangFromPath } from '@/i18n/lang'
-import { getNextGlobalLangPath, getNextSupportedLangPath } from '@/i18n/path'
+import { getNextLangPath } from '@/i18n/path'
 import { getUI } from '@/i18n/ui'
 
 interface Props {
@@ -16,29 +16,61 @@ const currentPath = Astro.url.pathname
 const currentLang = getLangFromPath(currentPath)
 const currentUI = getUI(currentLang)
 
-const effectiveLangs = supportedLangs.length > 0 ? supportedLangs : allLocales
+const rawLangs = supportedLangs.length > 0 ? supportedLangs : allLocales
+const langPriority = new Map<Language, number>(allLocales.map((lang, idx) => [lang, idx]))
+const effectiveLangs = [...new Set(rawLangs)].sort(
+  (a, b) => (langPriority.get(a) ?? 99) - (langPriority.get(b) ?? 99),
+)
 const showLanguageSwitcher = moreLocales.length > 0 && effectiveLangs.length > 1
 
-// Choose a language switch list according to supported languages (when available)
-const nextUrl = supportedLangs.length > 1
-  ? getNextSupportedLangPath(currentPath, supportedLangs)
-  : getNextGlobalLangPath(currentPath)
-const nextLang = getLangFromPath(nextUrl)
+const FULL_LABELS: Record<string, string> = { zh: '中文', en: 'English', ja: '日本語' }
+const SHORT_LABELS: Record<string, string> = { zh: '中', en: 'EN', ja: '日' }
 
-const nextLanguageLabel = ({ zh: '中文', en: 'EN', ja: '日本語' } as Record<string, string>)[nextLang] || nextLang.toUpperCase()
+const currentFullLabel = FULL_LABELS[currentLang] || currentLang.toUpperCase()
+const currentShortLabel = SHORT_LABELS[currentLang] || currentLang.toUpperCase()
+
+const languageOptions = effectiveLangs.map(lang => ({
+  code: lang,
+  label: FULL_LABELS[lang] || lang.toUpperCase(),
+  href: getNextLangPath(currentPath, currentLang, lang),
+  isCurrent: lang === currentLang,
+}))
 ---
 
 <div class="shell-actions">
-  <!-- Language Switcher -->
+  <!-- Language Switcher (Layout B monochrome disclosure dropdown, works with and without JS) -->
   {showLanguageSwitcher && (
-    <a
-      id="language-switcher"
-      href={nextUrl}
-      class="shell-action"
-      aria-label={`${currentUI.ariaSwitchLanguage}: ${nextLanguageLabel}`}
-    >
-      <span class="language-switch-label">{nextLanguageLabel}</span>
-    </a>
+    <details class="lang-disclosure" data-lang-menu>
+      <summary
+        id="language-switcher"
+        class="shell-action lang-trigger"
+        aria-label={`${currentUI.ariaSwitchLanguage}: ${currentFullLabel}`}
+      >
+        <span class="language-switch-label" data-short-label={currentShortLabel}>{currentFullLabel}</span>
+        <svg class="lang-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </summary>
+      <ul class="lang-popover" role="list">
+        {languageOptions.map(option => (
+          <li>
+            <a
+              href={option.href}
+              hreflang={option.code}
+              class:list={['lang-option', { 'is-active': option.isCurrent }]}
+              aria-current={option.isCurrent ? 'true' : undefined}
+            >
+              <span>{option.label}</span>
+              {option.isCurrent && (
+                <svg class="lang-tick" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 6L9 17l-5-5" />
+                </svg>
+              )}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </details>
   )}
 
   <!-- Search Button -->
@@ -51,13 +83,13 @@ const nextLanguageLabel = ({ zh: '中文', en: 'EN', ja: '日本語' } as Record
     aria-haspopup="dialog"
     aria-controls="search-modal"
   >
-    <SearchIcon class="shell-action-icon" aria-hidden="true" fill="currentColor" />
+    <SearchIcon class="shell-action-icon" aria-hidden="true" />
   </button>
 
   <ThemeToggle id="theme-toggle-button" placement="rail" />
 </div>
 
-<!-- Theme Toggle Script >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> -->
+<!-- Theme Toggle & Language Disclosure Script >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> -->
 <script>
 // Sync aria-pressed state with current theme
 function syncThemeButtonState() {
@@ -132,8 +164,37 @@ function handleSystemChange(event: MediaQueryListEvent) {
   applyTheme(event.matches, false)
 }
 
+// Close language disclosure on outside click, link selection, or Escape
+function handleLangMenuClick(event: MouseEvent) {
+  if (!(event.target instanceof Element)) {
+    return
+  }
+  const openMenus = Array.from(document.querySelectorAll<HTMLDetailsElement>('details[data-lang-menu][open]'))
+  for (const menu of openMenus) {
+    if (!menu.contains(event.target) || event.target.closest('a')) {
+      menu.open = false
+    }
+  }
+}
+
+function handleLangMenuKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') {
+    return
+  }
+  const openMenu = document.querySelector<HTMLDetailsElement>('details[data-lang-menu][open]')
+  if (!openMenu) {
+    return
+  }
+  openMenu.open = false
+  const summary = openMenu.querySelector<HTMLElement>('summary')
+  summary?.focus({ preventScroll: true })
+  event.preventDefault()
+}
+
 syncThemeButtonState()
 document.addEventListener('astro:page-load', syncThemeButtonState)
 document.addEventListener('click', handleThemeToggle)
+document.addEventListener('click', handleLangMenuClick)
+document.addEventListener('keydown', handleLangMenuKeydown)
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', handleSystemChange)
 </script>

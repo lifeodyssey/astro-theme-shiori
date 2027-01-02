@@ -5,21 +5,55 @@ import { getPageInfo } from '@/utils/page'
 
 const { currentLang } = getPageInfo(Astro.url.pathname)
 const currentUI = getUI(currentLang)
+const backText = currentUI.posts ?? 'Posts'
 ---
 
 <button
   id="back-button"
   data-pagefind-ignore
-  class="hidden shell-lg:(absolute left--7 top-3 min-h-6 min-w-6 inline-flex items-center justify-center c-secondary/60 transition-colors ease-out hover:c-primary active:scale-90!) shell-xl:left--9"
+  class="article-back-kicker"
   type="button"
   aria-label={currentUI.ariaGoBack}
 >
   <GoBackIcon
-    class="h-4.5 w-4.5"
+    class="h-4 w-4 shrink-0"
     aria-hidden="true"
     fill="currentColor"
   />
+  <span>{backText}</span>
 </button>
+
+<style>
+  .article-back-kicker {
+    display: none;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 2rem;
+    margin: 0 0 0.75rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--book-sub);
+    font: 400 0.84375rem/1.2 var(--font-ui);
+    cursor: pointer;
+    transition: color var(--book-duration) var(--book-ease);
+  }
+  .article-back-kicker:hover {
+    color: var(--book-ink);
+  }
+  @media (min-width: 64em) {
+    @container page-shell (min-width: calc(64rem - 20px)) {
+      .article-back-kicker {
+        display: inline-flex;
+      }
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .article-back-kicker {
+      transition: none;
+    }
+  }
+</style>
 
 <!-- Go Back Script >>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> -->
 <script>

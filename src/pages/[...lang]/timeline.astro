@@ -32,7 +32,7 @@ const dateFmt = new Intl.DateTimeFormat(currentLang, {
   postTitle={currentUI.timeline || 'Timeline'}
   postDescription={currentUI.timelineDescription}
 >
-  <section class="mb-7.5">
+  <section class="home-section mb-7.5">
     <h1 class="mb-2 text-5 font-bold lg:text-6 cjk:tracking-wide">
       {currentUI.timeline || 'Timeline'}
     </h1>
@@ -132,16 +132,33 @@ const dateFmt = new Intl.DateTimeFormat(currentLang, {
   .timeline-years { margin-top: 2rem; }
   .timeline-years ul { display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
   .year-link { display: block; min-height: 44px; color: var(--book-sub); }
-  .year-link[aria-current] { color: var(--book-tone); text-decoration: underline; text-underline-offset: .3em; font-weight: 700; }
+  .year-link[aria-current] { color: var(--book-ink); font-weight: 600; }
   .timeline-layout:has(.timeline-select:not([hidden])) .timeline-years { display: none; }
   @media (max-width: 38.8124em) {
     [data-reading-item] { gap: .5rem; }
     [data-reading-item] > time { flex-basis: 4rem; }
   }
-  @media (min-width: 80em) {
-    @container page-shell (min-width: calc(80rem - 20px)) {
+  @media (min-width: 64em) {
+    @container page-shell (min-width: calc(64rem - 20px)) {
+      .timeline-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 42.75rem) clamp(9rem, 15vw, 12rem);
+        column-gap: clamp(2.25rem, 4.5vw, 4.5rem);
+        justify-content: space-between;
+        align-items: start;
+      }
       .timeline-select:not([hidden]) { display: none; }
-      .timeline-layout:has(.timeline-select:not([hidden])) .timeline-years, .timeline-years { display: block; position: fixed; left: max(1.5rem, calc(50vw - 36rem)); top: 5rem; width: 11rem; margin: 0; max-height: calc(100dvh - 7rem); overflow-y: auto; scrollbar-width: thin; }
+      .timeline-layout:has(.timeline-select:not([hidden])) .timeline-years, .timeline-years {
+        display: block;
+        position: sticky;
+        top: 2.5rem;
+        margin: 1.25rem 0 0;
+        padding-left: 1.25rem;
+        border-left: 1px solid var(--book-line);
+        max-height: calc(100dvh - 5rem);
+        overflow-y: auto;
+        scrollbar-width: thin;
+      }
       .timeline-years ul { display: block; }
     }
   }
